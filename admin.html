@@ -223,6 +223,20 @@
       </details>
       <label>Zoho code<input type="text" id="s-zoho-grant" placeholder="1000.xxxx…"></label>
       <div class="row"><button class="btn" id="btn-zoho-connect">Connect Zoho</button></div>
+      <h2 style="margin-top:14px">Friday hours email</h2>
+      <p class="muted" id="mail-status"></p>
+      <p class="muted" style="margin:0">Every Friday at 5 PM the week's hours (Monday to Friday) are emailed, with a CSV attached. It is sent from a Zoho Mail mailbox using an app password.</p>
+      <details><summary style="cursor:pointer">How to get a Zoho Mail app password</summary>
+        <ol class="muted" style="padding-left:18px">
+          <li>Sign in to <a href="https://accounts.zoho.com" target="_blank">accounts.zoho.com</a> as the sending mailbox.</li>
+          <li>Go to <b>Security</b> → <b>App Passwords</b> → <b>Generate New Password</b>, name it "Apex Clock".</li>
+          <li>Copy the password Zoho shows and paste it below. Your normal password is never needed.</li>
+        </ol>
+      </details>
+      <label>Send from (Zoho Mail address)<input type="email" id="s-mail-user" placeholder="name@apexgroup.ky"></label>
+      <label>App password<input type="password" id="s-mail-pass" autocomplete="new-password" placeholder="leave empty to keep"></label>
+      <label>Send to (separate with commas)<input type="text" id="s-mail-to"></label>
+      <div class="row"><button class="btn pri" id="btn-mail-save">Save email settings</button> <button class="btn" id="btn-mail-test">Send this week's email now</button></div>
       <p class="muted">Staff page (subs and techs): <a id="punch-link" target="_blank"></a></p>
     </div>
   </section>
@@ -510,6 +524,7 @@ document.addEventListener('click', e => {
     document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x === b));
     document.querySelectorAll('main > section').forEach(s => s.classList.toggle('hidden', s.id !== 't-' + b.dataset.tab));
     if (b.dataset.tab === 'sched') loadSched();
+    if (b.dataset.tab === 'settings') loadMail();
   }
   else if (b.dataset.sweek !== undefined) { schedBack = b.dataset.sweek === '0' ? 0 : schedBack - Number(b.dataset.sweek); loadSched(); }
   else if (b.dataset.ttedit) { e.preventDefault(); openTT(D.tech_time.find(x => x.id == b.dataset.ttedit)); }
@@ -777,6 +792,25 @@ $('btn-report-csv').onclick = () => {
 $('btn-report-print').onclick = () => { if (!REPORT) { toast('Run a report first.'); return; } window.print(); };
 
 if (CODE) login(CODE);
+
+// ---------- Friday email settings ----------
+function showMail(c) {
+  $('s-mail-user').value = c.smtp_user || ''; $('s-mail-to').value = c.report_to || ''; $('s-mail-pass').value = '';
+  $('mail-status').textContent = (c.smtp_user && c.smtp_pass ? `Set up: sending from ${c.smtp_user}.` : 'Not set up yet: add the sending mailbox and its app password.') +
+    (c.report_last_sent ? ` Last sent ${fmtDate(c.report_last_sent)} ${fmtTime(c.report_last_sent)}.` : '');
+}
+async function loadMail() { try { showMail(await rpc('clock_admin_config', { p_code: CODE, p_values: {} })); } catch (e) { $('mail-status').textContent = e.message; } }
+$('btn-mail-save').onclick = async () => {
+  const v = { smtp_user: $('s-mail-user').value.trim(), report_to: $('s-mail-to').value.trim() };
+  if ($('s-mail-pass').value.trim()) v.smtp_pass = $('s-mail-pass').value.trim();
+  try { showMail(await rpc('clock_admin_config', { p_code: CODE, p_values: v })); toast('Email settings saved.'); } catch (e) { toast(e.message); }
+};
+$('btn-mail-test').onclick = async () => {
+  const b = $('btn-mail-test'); b.disabled = true; b.textContent = 'Sending…';
+  try { const r = await fn('weekly-report', { code: CODE, test: true }); toast(`Sent to ${r.to.join(', ')} (${r.total.toFixed(2)} h).`); loadMail(); }
+  catch (e) { toast(e.message); }
+  b.disabled = false; b.textContent = "Send this week's email now";
+};
 </script>
 </body>
 </html>
