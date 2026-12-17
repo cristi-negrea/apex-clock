@@ -87,6 +87,14 @@
   .sh .acts { display:none; position:absolute; top:3px; right:3px; gap:2px; }
   .sh:hover .acts { display:flex; }
   .sh .acts button { border:0; background:rgba(0,0,0,.3); color:#fff; border-radius:4px; font-size:11px; padding:1px 5px; cursor:pointer; }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:8px; }
+  .tile { --c:#5b8c1a; display:flex; border-radius:8px; overflow:hidden; background:var(--c); color:#fff; }
+  .tile .tmain { flex:1; text-align:left; background:none; border:0; color:inherit; padding:8px 10px; font-size:13px; cursor:pointer; line-height:1.4; font:inherit; }
+  .tile .tmain:hover { background:rgba(255,255,255,.14); }
+  .tile.sel { outline:3px solid #17212b; outline-offset:2px; }
+  .tile .tedit { width:40px; border:0; background:rgba(0,0,0,.18); color:#fff; font-size:15px; cursor:pointer; padding:0; }
+  .pick { display:grid; grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:4px 10px; max-height:200px; overflow:auto; font-size:14px; border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
+  .pick label { display:flex !important; gap:6px; align-items:center; color:inherit !important; font-size:14px !important; }
   .sg td .plus { display:none; position:absolute; bottom:4px; right:8px; font-size:16px; color:var(--blue); font-weight:700; }
   .sg td:hover .plus { display:block; }
   th.today, td.today { background:#fffbea; }
@@ -326,10 +334,11 @@
   <div style="display:flex;gap:8px"><label style="flex:1">Date<input type="date" id="ds-date"></label><label style="flex:1">Start<input type="time" id="ds-start"></label><label style="flex:1">End<input type="time" id="ds-end"></label></div>
   <div style="display:flex;gap:8px"><label style="flex:1">Unpaid break<select id="ds-break"><option value="0">None</option><option value="15">15 min</option><option value="30">30 min</option><option value="45">45 min</option><option value="60">60 min</option></select></label>
     <label style="flex:1">Colour<select id="ds-color"></select></label></div>
-  <label>Tech (leave empty for an open shift)<select id="ds-tech"></select></label>
   <label>Job (optional)<select id="ds-job"></select></label>
-  <label>Sub-workers going with him</label>
-  <div id="ds-subs" style="display:grid;grid-template-columns:1fr 1fr;gap:4px 10px;max-height:180px;overflow:auto;font-size:14px"></div>
+  <label>Techs on this job (tick as many as you need, none = open shift)</label>
+  <div id="ds-techs" class="pick"></div>
+  <label>Sub-workers on this job (they clock in with the first tech: the one you clicked on, or the first ticked)</label>
+  <div id="ds-subs" class="pick"></div>
   <label>Work to do / notes (the tech and sub-workers see this when they clock in)<textarea id="ds-note" maxlength="1000" rows="3" placeholder="e.g. Caulking on 4 windows, install entry door"></textarea></label>
   <label id="ds-astpl-wrap" style="display:flex;gap:6px;align-items:center;color:inherit;font-size:14px"><input type="checkbox" id="ds-astpl"> Also save these times as a shift template</label>
   <div id="ds-repeat-wrap"><label>Also add the same shift on</label><div id="ds-repeat" style="display:flex;gap:10px;flex-wrap:wrap;font-size:14px"></div></div>
@@ -403,7 +412,6 @@ function fillSelects() {
   $('dp-sub').innerHTML = D.subs.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join('');
   $('dp-tech').innerHTML = D.techs.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('');
   $('dt-tech').innerHTML = $('dp-tech').innerHTML;
-  $('ds-tech').innerHTML = '<option value="">— no tech —</option>' + D.techs.filter(t => t.active).map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('');
   $('dt-job').innerHTML = D.jobs.map(j => `<option value="${j.id}">${esc(j.name)}${j.active ? '' : ' (hidden)'}</option>`).join('');
   const jobOpt = j => `<option value="${j.id}">${esc(j.name)}${j.zoho_number && !j.name.startsWith(j.zoho_number) ? ' (' + esc(j.zoho_number) + ')' : ''}</option>`;
   $('ds-job').innerHTML = '<option value="">— none —</option>' + `<optgroup label="Ticked jobs">${D.jobs.filter(j => j.active).map(jobOpt).join('')}</optgroup>` +
@@ -787,10 +795,13 @@ function openShift(s, preset) {
   $('ds-start').value = s ? hm(s.starts_at) : '07:00'; $('ds-end').value = s ? hm(s.ends_at) : '16:00';
   $('ds-break').value = String(s ? (s.break_min || 0) : 0);
   $('ds-color').innerHTML = COLORS.map(([v, n]) => `<option value="${v}">${n}</option>`).join(''); $('ds-color').value = s ? (s.color || '') : '';
-  $('ds-tech').value = s ? (s.tech_id || '') : (p.tech || ''); $('ds-job').value = s ? (s.job_id || '') : (p.job || '');
+  shiftLead = s ? s.tech_id : (p.tech || null);
+  const selT = new Set(shiftLead ? [shiftLead] : []);
+  $('ds-techs').innerHTML = D.techs.filter(x => x.active || selT.has(x.id)).map(x => `<label><input type="checkbox" value="${x.id}" ${selT.has(x.id) ? 'checked' : ''}>${esc(x.name)}</label>`).join('');
+  $('ds-job').value = s ? (s.job_id || '') : (p.job || '');
   $('ds-note').value = s ? (s.note || '') : '';
   const sel = new Set(s ? s.sub_ids : (p.sub ? [p.sub] : []));
-  $('ds-subs').innerHTML = D.subs.filter(x => x.active || sel.has(x.id)).map(x => `<label style="display:flex;gap:6px;align-items:center;color:inherit"><input type="checkbox" value="${x.id}" ${sel.has(x.id) ? 'checked' : ''}>${esc(x.name)}</label>`).join('');
+  $('ds-subs').innerHTML = D.subs.filter(x => x.active || sel.has(x.id)).map(x => `<label><input type="checkbox" value="${x.id}" ${sel.has(x.id) ? 'checked' : ''}>${esc(x.name)}</label>`).join('');
   $('ds-repeat').innerHTML = SCHED.days.map(d => `<label style="display:flex;gap:4px;align-items:center;color:inherit"><input type="checkbox" value="${d}">${fmtDate(d + 'T17:00:00Z').split(',')[0]}</label>`).join('');
   $('ds-astpl').checked = false; $('ds-astpl-wrap').classList.toggle('hidden', !!s); $('ds-tpl-wrap').classList.toggle('hidden', !!s);
   if (!s) { renderTiles(); loadTemplates(); }
@@ -803,18 +814,26 @@ async function saveShift(del, dup) {
   const st = $('ds-start').value, en = $('ds-end').value;
   const subs = [...$('ds-subs').querySelectorAll('input:checked')].map(i => Number(i.value));
   const dates = [$('ds-date').value, ...(editingShift ? [] : [...$('ds-repeat').querySelectorAll('input:checked')].map(i => i.value).filter(d => d !== $('ds-date').value))];
+  let techs = [...$('ds-techs').querySelectorAll('input:checked')].map(i => Number(i.value));
+  if (shiftLead && techs.includes(shiftLead)) techs = [shiftLead, ...techs.filter(t => t !== shiftLead)];
+  let made = 0;
   try {
     for (const d of dates) {
-      await rpc('clock_admin_save_shift', { p_code: CODE, p_id: dup ? null : editingShift, p_tech: $('ds-tech').value ? Number($('ds-tech').value) : null,
-        p_job: $('ds-job').value ? Number($('ds-job').value) : null, p_start: `${d}T${st}:00${TZ_OFFSET}`,
-        p_end: `${en <= st ? addDays(d, 1) : d}T${en}:00${TZ_OFFSET}`, p_note: $('ds-note').value, p_subs: subs, p_delete: !!del,
-        p_break: Number($('ds-break').value), p_color: $('ds-color').value });
+      const base = { p_code: CODE, p_job: $('ds-job').value ? Number($('ds-job').value) : null, p_start: `${d}T${st}:00${TZ_OFFSET}`,
+        p_end: `${en <= st ? addDays(d, 1) : d}T${en}:00${TZ_OFFSET}`, p_note: $('ds-note').value, p_delete: !!del,
+        p_break: Number($('ds-break').value), p_color: $('ds-color').value };
+      await rpc('clock_admin_save_shift', { ...base, p_id: dup ? null : editingShift, p_tech: techs[0] || null, p_subs: subs }); made++;
       if (del) break;
+      for (const t of techs.slice(1)) {
+        const startMs = new Date(base.p_start).getTime();
+        if (SCHED.shifts.some(x => x.tech_id === t && new Date(x.starts_at).getTime() === startMs && (x.job_id || null) === base.p_job)) continue;
+        await rpc('clock_admin_save_shift', { ...base, p_id: null, p_tech: t, p_subs: [] }); made++;
+      }
     }
     if (!del && !editingShift && $('ds-astpl').checked) { await rpc('clock_admin_save_template', { p_code: CODE, p_id: null, p_start: st, p_end: en, p_break: Number($('ds-break').value),
       p_color: $('ds-color').value, p_job: $('ds-job').value ? Number($('ds-job').value) : null, p_note: $('ds-note').value, p_delete: false }); loadTemplates(); }
   } catch (e) { toast(e.message); return; }
-  $('dlg-shift').close(); toast(del ? 'Deleted' : dup ? 'Duplicated as a draft' : dates.length > 1 ? `Saved ${dates.length} shifts` : 'Saved'); loadSched();
+  $('dlg-shift').close(); toast(del ? 'Deleted' : dup ? 'Duplicated as a draft' : made > 1 ? `Saved ${made} shifts` : 'Saved'); loadSched();
 }
 $('ds-save').onclick = () => saveShift(false); $('ds-del').onclick = () => saveShift(true); $('ds-dup').onclick = () => saveShift(false, true);
 $('btn-add-shift').onclick = () => openShift(null);
@@ -881,7 +900,7 @@ $('btn-copy-week').onclick = async () => {
 };
 
 // ---------- shift templates (pick one when adding a shift) ----------
-let TPL = [], editingTpl = null;
+let TPL = [], editingTpl = null, shiftLead = null;
 const hhmm = t => { const [h, m] = t.split(':').map(Number); return `${h % 12 || 12}${m ? ':' + String(m).padStart(2, '0') : ''}${h < 12 ? 'a' : 'p'}`; };
 async function loadTemplates() { try { TPL = await rpc('clock_admin_templates', { p_code: CODE }); } catch (e) { TPL = []; } renderTiles(); }
 function jobSelectHtml(first) { return $('ds-job').innerHTML.replace('— none —', first); }
