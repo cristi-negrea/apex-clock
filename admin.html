@@ -176,9 +176,9 @@
     <div class="card" style="margin-top:16px"><div class="bar" style="justify-content:space-between"><h2>Jobs</h2>
         <span><button class="btn" id="btn-zoho-sync">Get jobs from Zoho</button> <button class="btn pri" id="btn-new-job">+ Add job</button></span></div>
       <p class="muted" id="zoho-status"></p>
-      <p class="muted">Techs pick from this list when they start a job, or type a new name, which is added here. "Get jobs from Zoho" adds every open sales order and hides jobs whose sales order is no longer open.
+      <p class="muted">Techs pick from this list when they start a job, or type a new name, which is added here. "Get jobs from Zoho" adds every open sales order <b>switched off</b>. Tick <b>Active</b> on the jobs the crews are working on, and only those show on the techs' phones. Jobs whose sales order is no longer open are switched off automatically.
         Click <b>Edit</b> to give a job the name the crew knows it by (e.g. "Will's house"). Getting jobs from Zoho never changes the name you give it.</p>
-      <div class="bar"><label>Search<input type="text" id="jobs-q" placeholder="Name, SO number, customer…"></label><label><span>&nbsp;</span><span><input type="checkbox" id="jobs-hidden"> Show hidden jobs</span></label></div>
+      <div class="bar"><label>Search<input type="text" id="jobs-q" placeholder="Name, SO number, customer…"></label><label><span>&nbsp;</span><span><input type="checkbox" id="jobs-hidden"> Only active jobs</span></label></div>
       <div id="jobs-table"></div>
     </div>
   </section>
@@ -417,11 +417,11 @@ $('btn-run').onclick = async () => {
 
 // ---------- people ----------
 function renderPeople() {
-  $('subs-table').innerHTML = `<table><tr><th>Name</th><th>PIN</th><th>Status</th><th></th></tr>` + D.subs.map(s =>
-    `<tr><td>${esc(s.name)}</td><td>${s.has_pin ? 'Set' : '<span class="muted">none</span>'}</td><td>${s.active ? 'Active' : '<span class="muted">Hidden</span>'}</td><td><button class="btn sm" data-person="sub" data-id="${s.id}">Edit</button></td></tr>`).join('') + '</table>';
+  $('subs-table').innerHTML = `<table><tr><th>Name</th><th>PIN</th><th>Active</th><th></th></tr>` + D.subs.map(s =>
+    `<tr><td>${esc(s.name)}</td><td>${s.has_pin ? 'Set' : '<span class="muted">none</span>'}</td><td><label style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" data-active="sub:${s.id}" ${s.active ? 'checked' : ''}>${s.active ? 'Active' : '<span class="muted">Hidden</span>'}</label></td><td><button class="btn sm" data-person="sub" data-id="${s.id}">Edit</button></td></tr>`).join('') + '</table>';
   renderJobs();
-  $('techs-table').innerHTML = `<table><tr><th>Name</th><th>PIN</th><th>Status</th><th></th></tr>` + D.techs.map(t =>
-    `<tr><td>${esc(t.name)}</td><td>${t.has_pin ? 'Set' : '<span class="muted">not yet</span>'}</td><td>${t.active ? 'Active' : '<span class="muted">Hidden</span>'}</td><td><button class="btn sm" data-person="tech" data-id="${t.id}">Edit</button></td></tr>`).join('') + '</table>';
+  $('techs-table').innerHTML = `<table><tr><th>Name</th><th>PIN</th><th>Active</th><th></th></tr>` + D.techs.map(t =>
+    `<tr><td>${esc(t.name)}</td><td>${t.has_pin ? 'Set' : '<span class="muted">not yet</span>'}</td><td><label style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" data-active="tech:${t.id}" ${t.active ? 'checked' : ''}>${t.active ? 'Active' : '<span class="muted">Hidden</span>'}</label></td><td><button class="btn sm" data-person="tech" data-id="${t.id}">Edit</button></td></tr>`).join('') + '</table>';
 }
 function openPerson(type, id) {
   const p = id ? (type === 'sub' ? D.subs : D.techs).find(x => x.id == id) : { name: '', active: true };
@@ -547,10 +547,10 @@ $('btn-add-tt').onclick = () => openTT(null);
 
 // ---------- jobs ----------
 function renderJobs() {
-  const q = norm($('jobs-q').value), showHidden = $('jobs-hidden').checked;
-  const list = D.jobs.filter(j => (showHidden || j.active) && (!q || norm([j.name, j.zoho_name, j.description].join(' ')).includes(q)));
-  $('jobs-table').innerHTML = list.length ? `<table><tr><th>Name for techs</th><th>Zoho sales order</th><th>Description</th><th>Status</th><th></th></tr>` + list.map(j =>
-    `<tr><td>${esc(j.name)}</td><td class="wrap">${j.zoho_name ? esc(j.zoho_name) : '<span class="muted">not from Zoho</span>'}</td><td class="wrap">${esc(j.description)}</td><td>${j.active ? 'Active' : '<span class="muted">Hidden</span>'}</td><td><button class="btn sm" data-jobedit="${j.id}">Edit</button></td></tr>`).join('') + '</table>'
+  const q = norm($('jobs-q').value), onlyActive = $('jobs-hidden').checked;
+  const list = [...D.jobs].sort((a, b) => (b.active - a.active) || a.name.localeCompare(b.name)).filter(j => (!onlyActive || j.active) && (!q || norm([j.name, j.zoho_name, j.description].join(' ')).includes(q)));
+  $('jobs-table').innerHTML = list.length ? `<table><tr><th>Name for techs</th><th>Zoho sales order</th><th>Description</th><th>Active</th><th></th></tr>` + list.map(j =>
+    `<tr><td>${esc(j.name)}</td><td class="wrap">${j.zoho_name ? esc(j.zoho_name) : '<span class="muted">not from Zoho</span>'}</td><td class="wrap">${esc(j.description)}</td><td><label style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" data-active="job:${j.id}" ${j.active ? 'checked' : ''}>${j.active ? 'Active' : '<span class="muted">Hidden</span>'}</label></td><td><button class="btn sm" data-jobedit="${j.id}">Edit</button></td></tr>`).join('') + '</table>'
     : `<p class="muted">${D.jobs.length ? 'No jobs match.' : 'No jobs yet.'}</p>`;
   $('zoho-status').textContent = D.zoho_synced_at ? `Last fetched from Zoho: ${fmtDate(D.zoho_synced_at)} ${fmtTime(D.zoho_synced_at)}.` : (D.zoho_connected ? 'Zoho is connected. Click "Get jobs from Zoho".' : 'Zoho is not connected yet (see Settings).');
   $('zoho-conn').textContent = D.zoho_connected ? 'Connected. Jobs come from open sales orders in Apex Group Ltd.' : 'Not connected yet.';
@@ -558,7 +558,7 @@ function renderJobs() {
 $('jobs-q').oninput = renderJobs; $('jobs-hidden').onchange = renderJobs;
 $('btn-zoho-sync').onclick = async () => {
   const b = $('btn-zoho-sync'); b.disabled = true; b.textContent = 'Getting jobs…';
-  try { const r = await fn('zoho-jobs', { code: CODE, action: 'sync' }); toast(`${r.open} open sales orders: ${r.added} new, ${r.updated} updated, ${r.hidden} hidden`); await refresh(); }
+  try { const r = await fn('zoho-jobs', { code: CODE, action: 'sync' }); toast(`${r.open} open sales orders: ${r.added} new (switched off), ${r.updated} updated, ${r.hidden} closed and switched off`); await refresh(); }
   catch (e) { toast(e.message); }
   b.disabled = false; b.textContent = 'Get jobs from Zoho';
 };
@@ -687,6 +687,17 @@ $('btn-copy-week').onclick = async () => {
   } catch (e) { toast(e.message); }
   toast(`Copied ${prev.length} shift(s)`); loadSched();
 };
+
+// ---------- active tick boxes ----------
+document.addEventListener('change', async e => {
+  const a = e.target.dataset && e.target.dataset.active; if (!a) return;
+  const [type, id] = a.split(':'), on = e.target.checked;
+  try {
+    if (type === 'job') { const j = D.jobs.find(x => x.id == id); await rpc('clock_admin_save_job', { p_code: CODE, p_id: j.id, p_name: j.name, p_active: on, p_description: j.description }); }
+    else { const p = (type === 'sub' ? D.subs : D.techs).find(x => x.id == id); await rpc('clock_admin_save_person', { p_code: CODE, p_type: type, p_id: p.id, p_name: p.name, p_active: on, p_pin: null }); }
+  } catch (err) { toast(err.message); e.target.checked = !on; return; }
+  toast(on ? 'Active' : 'Hidden'); refresh();
+});
 
 if (CODE) login(CODE);
 </script>
