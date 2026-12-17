@@ -48,13 +48,25 @@
   .form .row { display:flex; gap:8px; justify-content:flex-end; margin-top:6px; }
   .toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:#17212b; color:#fff; padding:10px 16px; border-radius:10px; display:none; z-index:9; }
   .map { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:10px; margin:10px 0; }
-  .sg td { vertical-align:top; min-width:120px; white-space:normal; cursor:pointer; }
-  .sg td.name { min-width:150px; cursor:default; font-weight:600; }
+  .sg td { vertical-align:top; min-width:118px; white-space:normal; cursor:pointer; position:relative; }
+  .sg td.name { min-width:160px; cursor:default; font-weight:600; }
+  .sg td.name small { display:block; font-weight:400; color:var(--muted); font-size:12px; }
+  .sg td.name small.over { color:#c0392b; font-weight:600; }
   .sg td:hover:not(.name) { background:#f7fafd; }
+  .sg td.drop { background:#dff0ff !important; outline:2px dashed var(--blue); }
   .sg tr.grp td { background:#fafbfd; font-size:12px; color:var(--muted); font-weight:600; cursor:default; }
-  .sh { background:#eaf4fb; border-left:3px solid var(--blue); border-radius:6px; padding:4px 6px; margin-bottom:4px; font-size:12px; line-height:1.35; }
-  .sh.sub { background:#f1f8f3; border-left-color:var(--green); }
+  .sg tr.open td { background:#f0fbf2; }
+  .sg tr.tot td { background:#fafbfd; font-size:12px; color:var(--muted); cursor:default; text-align:center; }
+  .sh { --c:#2e86c1; background:var(--c); color:#fff; border-radius:6px; padding:4px 6px; margin-bottom:4px; font-size:12px; line-height:1.35; cursor:grab; position:relative; }
+  .sh small { opacity:.9; }
+  .sh.draft { background:repeating-linear-gradient(135deg, var(--c) 0 8px, color-mix(in srgb, var(--c) 78%, #fff) 8px 16px); outline:1px dashed rgba(0,0,0,.35); }
+  .sh .acts { display:none; position:absolute; top:2px; right:2px; gap:2px; }
+  .sh:hover .acts { display:flex; }
+  .sh .acts button { border:0; background:rgba(0,0,0,.28); color:#fff; border-radius:4px; font-size:11px; padding:1px 5px; cursor:pointer; }
+  .sg td .plus { display:none; position:absolute; bottom:2px; right:4px; color:var(--blue); font-weight:700; }
+  .sg td:hover .plus { display:block; }
   th.today, td.today { background:#fffbea; }
+  @media print { .sh { color:#000; background:#fff !important; border:1px solid #999; } .sh .acts, .sg td .plus { display:none !important; } }
   @media print { header, .noprint, .toast { display:none !important; } body { background:#fff; } .card { border:0; padding:0; } main { padding:0; } }
   .help { background:#eaf4fb; border:1px solid #cbe3f3; border-radius:10px; padding:10px 12px; margin-bottom:12px; }
 </style>
@@ -110,16 +122,23 @@
 
   <!-- SCHEDULE -->
   <section id="t-sched" class="hidden">
-    <div class="bar">
-      <button class="btn" data-sweek="-1">‹ Previous</button>
-      <button class="btn" data-sweek="0">This week</button>
-      <button class="btn" data-sweek="1">Next ›</button>
+    <div class="bar noprint">
+      <button class="btn" data-sweek="-1" title="Previous week">‹</button>
+      <button class="btn" data-sweek="0">Today</button>
+      <button class="btn" data-sweek="1" title="Next week">›</button>
       <b id="sched-label" style="padding:8px 6px"></b>
+      <label class="muted" style="display:flex;gap:6px;align-items:center">View by
+        <select id="sched-as"><option value="people">People</option><option value="jobs">Jobs</option></select></label>
+      <input type="search" id="sched-q" placeholder="Filter person or job" style="width:170px">
+      <label class="muted" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="sched-hide"> Hide people with no shifts</label>
       <span style="flex:1"></span>
-      <button class="btn" id="btn-copy-week">Copy last week into this week</button>
+      <button class="btn" id="btn-copy-week">Copy last week</button>
+      <button class="btn" id="btn-sched-csv">Export</button>
+      <button class="btn" onclick="window.print()">Print</button>
       <button class="btn pri" id="btn-add-shift">+ Add shift</button>
+      <button class="btn" id="btn-publish"></button>
     </div>
-    <div class="help">Click an empty cell to add a shift for that person and day, or click a shift to change it. A shift has one tech and the sub-workers going with him. Each person sees their shifts in <b>Schedule</b> on the staff page.</div>
+    <div class="help noprint">Click an empty cell to add a shift there. Click a shift to change it. Drag a shift to another day or person to move it, or hold <b>Alt</b> (Option on a Mac) while you drag to copy it. New shifts are <b>drafts</b> (striped) until you click <b>Publish</b>. Staff only see published shifts.</div>
     <div class="card" id="sched-grid"></div>
   </section>
 
@@ -274,14 +293,17 @@
 
 <dialog id="dlg-shift"><form class="form" method="dialog">
   <h2 id="ds-title">Add shift</h2>
+  <p class="muted hidden" id="ds-state" style="margin:0"></p>
   <div style="display:flex;gap:8px"><label style="flex:1">Date<input type="date" id="ds-date"></label><label style="flex:1">Start<input type="time" id="ds-start"></label><label style="flex:1">End<input type="time" id="ds-end"></label></div>
-  <label>Tech<select id="ds-tech"></select></label>
+  <div style="display:flex;gap:8px"><label style="flex:1">Unpaid break<select id="ds-break"><option value="0">None</option><option value="15">15 min</option><option value="30">30 min</option><option value="45">45 min</option><option value="60">60 min</option></select></label>
+    <label style="flex:1">Colour<select id="ds-color"></select></label></div>
+  <label>Tech (leave empty for an open shift)<select id="ds-tech"></select></label>
   <label>Job (optional)<select id="ds-job"></select></label>
   <label>Sub-workers going with him</label>
   <div id="ds-subs" style="display:grid;grid-template-columns:1fr 1fr;gap:4px 10px;max-height:180px;overflow:auto;font-size:14px"></div>
-  <label>Note<input type="text" id="ds-note" maxlength="200"></label>
+  <label>Work to do / notes (the tech and sub-workers see this when they clock in)<textarea id="ds-note" maxlength="1000" rows="3" placeholder="e.g. Caulking on 4 windows, install entry door"></textarea></label>
   <div id="ds-repeat-wrap"><label>Also add the same shift on</label><div id="ds-repeat" style="display:flex;gap:10px;flex-wrap:wrap;font-size:14px"></div></div>
-  <div class="row"><button class="btn dan" type="button" id="ds-del">Delete</button><span style="flex:1"></span><button class="btn" value="cancel">Cancel</button><button class="btn pri" type="button" id="ds-save">Save</button></div>
+  <div class="row"><button class="btn dan" type="button" id="ds-del">Delete</button><button class="btn" type="button" id="ds-dup">Duplicate</button><span style="flex:1"></span><button class="btn" value="cancel">Cancel</button><button class="btn pri" type="button" id="ds-save">Save</button></div>
 </form></dialog>
 
 <dialog id="dlg-job"><form class="form" method="dialog">
@@ -646,7 +668,13 @@ $('btn-run-app').onclick = () => {
       .concat(lines.map(l => [l.shift.day, subName(l.shift.sub_id), 'Sub', techName(l.shift.tech_id), l.job, fmtHours(l.hours), l.flag || ''])));
 };
 
-// ---------- schedule ----------
+// ---------- schedule (When I Work style week grid) ----------
+const COLORS = [['', 'Auto (by job)'], ['#2e86c1', 'Blue'], ['#5b8c1a', 'Green'], ['#1f3a93', 'Navy'], ['#d35400', 'Orange'], ['#8e44ad', 'Purple'], ['#c0392b', 'Red'], ['#16a085', 'Teal'], ['#7f8c8d', 'Grey']];
+const AUTO = ['#2e86c1', '#5b8c1a', '#1f3a93', '#d35400', '#8e44ad', '#16a085', '#b7950b', '#c0392b'];
+const shiftColor = s => s.color || (s.job_id ? AUTO[s.job_id % AUTO.length] : '#7f8c8d');
+const shiftHours = s => Math.max(0, (new Date(s.ends_at) - new Date(s.starts_at)) / 3.6e6 - (s.break_min || 0) / 60);
+const shortTime = d => fmtTime(d).replace(':00', '').replace(' AM', 'a').replace(' PM', 'p');
+const isOpenShift = s => !s.tech_id && !s.sub_ids.length;
 function schedWeek() {
   const t = new Date(today() + 'T12:00:00Z'), dow = (t.getUTCDay() + 6) % 7;
   const mon = addDays(today(), -dow - 7 * schedBack);
@@ -661,56 +689,133 @@ async function loadSched() {
   renderSched();
 }
 function renderSched() {
-  const { days, shifts } = SCHED;
+  const lc = x => String(x || "").toLowerCase(); const { days, shifts } = SCHED, asJobs = $("sched-as").value === "jobs", q = lc($("sched-q").value).trim(), hide = $('sched-hide').checked;
   $('sched-label').textContent = `${fmtDate(days[0] + 'T17:00:00Z')} – ${fmtDate(days[6] + 'T17:00:00Z')}`;
-  const card = (s, asSub) => `<div class="sh ${asSub ? 'sub' : ''}" data-shiftedit="${s.id}" role="button"><b>${fmtTime(s.starts_at)}–${fmtTime(s.ends_at)}</b>${s.job ? '<br>' + esc(s.job) : ''}${asSub ? (s.tech ? '<br>with ' + esc(s.tech) : '') : (s.subs.length ? `<br><span class="muted">+${s.subs.length} sub${s.subs.length > 1 ? 's' : ''}</span>` : '')}</div>`;
+  const drafts = shifts.filter(s => !s.published).length;
+  $('btn-publish').textContent = drafts ? `Publish ${drafts} shift${drafts > 1 ? 's' : ''}` : 'Everything published';
+  $('btn-publish').className = 'btn' + (drafts ? ' pri' : ''); $('btn-publish').disabled = !drafts;
+  const card = (s, ctx) => {
+    const who = ctx === 'sub' ? (s.tech ? 'with ' + s.tech : '') : ctx === 'job' ? [s.tech, ...s.subs].filter(Boolean).join(', ') || 'Open shift'
+      : (s.subs.length ? `+${s.subs.length} sub${s.subs.length > 1 ? 's' : ''}` : '');
+    return `<div class="sh ${s.published ? '' : 'draft'}" style="--c:${shiftColor(s)}" draggable="true" data-shiftedit="${s.id}" data-from="${ctx}" title="${esc([s.job, s.note].filter(Boolean).join(' · '))}">
+      <b>${shortTime(s.starts_at)}–${shortTime(s.ends_at)}</b>${s.published ? '' : ' <small>Draft</small>'}
+      ${ctx !== 'job' && s.job ? `<br>${esc(s.job)}` : ''}${who ? `<br><small>${esc(who)}</small>` : ''}${s.break_min ? `<br><small>${s.break_min}m break</small>` : ''}${s.note ? `<br><small>📝 ${esc(s.note.split('\n')[0].slice(0, 40))}</small>` : ''}
+      <span class="acts"><button type="button" data-dup="${s.id}" title="Duplicate">⧉</button><button type="button" data-del="${s.id}" title="Delete">✕</button></span></div>`;
+  };
   const head = `<tr><th></th>${days.map(d => `<th class="${d === today() ? 'today' : ''}">${fmtDate(d + 'T17:00:00Z')}</th>`).join('')}</tr>`;
-  const row = (p, type) => `<tr><td class="name">${esc(p.name)}</td>${days.map(d => {
-    const mine = shifts.filter(s => caymanDay(s.starts_at) === d && (type === 'tech' ? s.tech_id === p.id : s.sub_ids.includes(p.id)));
-    return `<td class="${d === today() ? 'today' : ''}" data-cell="${type}:${p.id}:${d}">${mine.map(s => card(s, type === 'sub')).join('')}</td>`; }).join('')}</tr>`;
-  const hrs = shifts.reduce((a, s) => a + (new Date(s.ends_at) - new Date(s.starts_at)) / 3.6e6 * ((s.tech_id ? 1 : 0) + s.sub_ids.length), 0);
-  $('sched-grid').innerHTML = `<table class="sg">${head}<tr class="grp"><td colspan="8">Techs</td></tr>${D.techs.filter(t => t.active).map(t => row(t, 'tech')).join('')}
-    <tr class="grp"><td colspan="8">Sub-workers</td></tr>${D.subs.filter(s => s.active).map(s => row(s, 'sub')).join('')}</table>
-    <p class="muted">${shifts.length} shift(s), ${hrs.toFixed(1)} scheduled person-hours this week.</p>`;
+  const cells = (key, ctx, match) => days.map(d => `<td class="${d === today() ? 'today' : ''}" data-cell="${key}:${d}">${shifts.filter(s => caymanDay(s.starts_at) === d && match(s)).map(s => card(s, ctx)).join('')}<span class="plus">+</span></td>`).join('');
+  const personRow = (p, type) => {
+    const match = s => type === 'tech' ? s.tech_id === p.id : s.sub_ids.includes(p.id);
+    const mine = shifts.filter(match), hrs = mine.reduce((a, s) => a + shiftHours(s), 0);
+    if (hide && !mine.length) return '';
+    if (q && !lc(p.name).includes(q) && !mine.some(s => lc(s.job).includes(q))) return '';
+    return `<tr><td class="name">${esc(p.name)}<small class="${hrs > 40 ? 'over' : ''}">${hrs.toFixed(1)} / 40 h${hrs > 40 ? ' · overtime' : ''}</small></td>${cells(type + ':' + p.id, type, match)}</tr>`;
+  };
+  const openRow = `<tr class="open"><td class="name">Open shifts<small>no one assigned yet</small></td>${cells('open:0', 'job', isOpenShift)}</tr>`;
+  let body;
+  if (asJobs) {
+    const ids = [...new Set(shifts.map(s => s.job_id || 0))];
+    const jobs = ids.map(id => id ? (D.jobs.find(j => j.id === id) || { id, name: shifts.find(s => s.job_id === id).job }) : { id: 0, name: 'No job' })
+      .filter(j => !q || lc(j.name).includes(q)).sort((a, b) => (!a.id - !b.id) || a.name.localeCompare(b.name));
+    body = jobs.map(j => { const mine = shifts.filter(s => (s.job_id || 0) === j.id), hrs = mine.reduce((a, s) => a + shiftHours(s) * Math.max(1, (s.tech_id ? 1 : 0) + s.sub_ids.length), 0);
+      return `<tr><td class="name">${esc(j.name)}<small>${j.zoho_number ? esc(j.zoho_number) + ' · ' : ''}${hrs.toFixed(1)} person-h</small></td>${cells('job:' + j.id, 'job', s => (s.job_id || 0) === j.id)}</tr>`; }).join('')
+      || `<tr><td colspan="8" class="muted">No shifts this week. Switch to "People" to add some.</td></tr>`;
+  } else {
+    body = openRow + `<tr class="grp"><td colspan="8">Techs</td></tr>${D.techs.filter(t => t.active).map(t => personRow(t, 'tech')).join('')}
+      <tr class="grp"><td colspan="8">Sub-workers</td></tr>${D.subs.filter(s => s.active).map(s => personRow(s, 'sub')).join('')}`;
+  }
+  const dayHrs = d => shifts.filter(s => caymanDay(s.starts_at) === d).reduce((a, s) => a + shiftHours(s) * ((s.tech_id ? 1 : 0) + s.sub_ids.length), 0);
+  const total = days.reduce((a, d) => a + dayHrs(d), 0);
+  $('sched-grid').innerHTML = `<table class="sg">${head}${body}
+    <tr class="tot"><td class="name" style="text-align:left">Scheduled<small>${total.toFixed(1)} person-hours</small></td>${days.map(d => `<td>${dayHrs(d).toFixed(1)} h<br>${shifts.filter(s => caymanDay(s.starts_at) === d).length} shift(s)</td>`).join('')}</tr></table>`;
 }
+['sched-as', 'sched-hide'].forEach(id => $(id).addEventListener('change', () => SCHED && renderSched()));
+$('sched-q').addEventListener('input', () => SCHED && renderSched());
 function openShift(s, preset) {
   editingShift = s ? s.id : null;
   $('ds-title').textContent = s ? 'Edit shift' : 'Add shift';
-  $('ds-del').classList.toggle('hidden', !s);
+  $('ds-del').classList.toggle('hidden', !s); $('ds-dup').classList.toggle('hidden', !s);
   $('ds-repeat-wrap').classList.toggle('hidden', !!s);
+  $('ds-state').classList.toggle('hidden', !s); $('ds-state').textContent = s ? (s.published ? 'Published: staff can see this shift.' : 'Draft: staff will see it after you click Publish.') : '';
   const p = preset || {};
   $('ds-date').value = s ? caymanDay(s.starts_at) : (p.day || SCHED.days[0]);
   $('ds-start').value = s ? hm(s.starts_at) : '07:00'; $('ds-end').value = s ? hm(s.ends_at) : '16:00';
-  $('ds-tech').value = s ? (s.tech_id || '') : (p.tech || ''); $('ds-job').value = s ? (s.job_id || '') : '';
+  $('ds-break').value = String(s ? (s.break_min || 0) : 0);
+  $('ds-color').innerHTML = COLORS.map(([v, n]) => `<option value="${v}">${n}</option>`).join(''); $('ds-color').value = s ? (s.color || '') : '';
+  $('ds-tech').value = s ? (s.tech_id || '') : (p.tech || ''); $('ds-job').value = s ? (s.job_id || '') : (p.job || '');
   $('ds-note').value = s ? (s.note || '') : '';
   const sel = new Set(s ? s.sub_ids : (p.sub ? [p.sub] : []));
   $('ds-subs').innerHTML = D.subs.filter(x => x.active || sel.has(x.id)).map(x => `<label style="display:flex;gap:6px;align-items:center;color:inherit"><input type="checkbox" value="${x.id}" ${sel.has(x.id) ? 'checked' : ''}>${esc(x.name)}</label>`).join('');
   $('ds-repeat').innerHTML = SCHED.days.map(d => `<label style="display:flex;gap:4px;align-items:center;color:inherit"><input type="checkbox" value="${d}">${fmtDate(d + 'T17:00:00Z').split(',')[0]}</label>`).join('');
   $('dlg-shift').showModal();
 }
-async function saveShift(del) {
+const shiftArgs = s => ({ p_code: CODE, p_id: s.id, p_tech: s.tech_id || null, p_job: s.job_id || null, p_start: s.starts_at, p_end: s.ends_at,
+  p_note: s.note || '', p_subs: s.sub_ids, p_delete: false, p_break: s.break_min || 0, p_color: s.color || '' });
+async function saveShift(del, dup) {
   if (del && !confirm('Delete this shift?')) return;
   const st = $('ds-start').value, en = $('ds-end').value;
   const subs = [...$('ds-subs').querySelectorAll('input:checked')].map(i => Number(i.value));
   const dates = [$('ds-date').value, ...(editingShift ? [] : [...$('ds-repeat').querySelectorAll('input:checked')].map(i => i.value).filter(d => d !== $('ds-date').value))];
   try {
     for (const d of dates) {
-      await rpc('clock_admin_save_shift', { p_code: CODE, p_id: editingShift, p_tech: $('ds-tech').value ? Number($('ds-tech').value) : null,
+      await rpc('clock_admin_save_shift', { p_code: CODE, p_id: dup ? null : editingShift, p_tech: $('ds-tech').value ? Number($('ds-tech').value) : null,
         p_job: $('ds-job').value ? Number($('ds-job').value) : null, p_start: `${d}T${st}:00${TZ_OFFSET}`,
-        p_end: `${en <= st ? addDays(d, 1) : d}T${en}:00${TZ_OFFSET}`, p_note: $('ds-note').value, p_subs: subs, p_delete: !!del });
+        p_end: `${en <= st ? addDays(d, 1) : d}T${en}:00${TZ_OFFSET}`, p_note: $('ds-note').value, p_subs: subs, p_delete: !!del,
+        p_break: Number($('ds-break').value), p_color: $('ds-color').value });
       if (del) break;
     }
   } catch (e) { toast(e.message); return; }
-  $('dlg-shift').close(); toast(del ? 'Deleted' : dates.length > 1 ? `Saved ${dates.length} shifts` : 'Saved'); loadSched();
+  $('dlg-shift').close(); toast(del ? 'Deleted' : dup ? 'Duplicated as a draft' : dates.length > 1 ? `Saved ${dates.length} shifts` : 'Saved'); loadSched();
 }
-$('ds-save').onclick = () => saveShift(false); $('ds-del').onclick = () => saveShift(true);
+$('ds-save').onclick = () => saveShift(false); $('ds-del').onclick = () => saveShift(true); $('ds-dup').onclick = () => saveShift(false, true);
 $('btn-add-shift').onclick = () => openShift(null);
-$('sched-grid').addEventListener('click', e => {
+const presetFor = key => { const [type, id, day] = key.split(':'); const n = Number(id);
+  return { day, ...(type === 'tech' ? { tech: n } : type === 'sub' ? { sub: n } : type === 'job' && n ? { job: n } : {}) }; };
+$('sched-grid').addEventListener('click', async e => {
+  const dupB = e.target.closest('[data-dup]'), delB = e.target.closest('[data-del]');
+  if (dupB || delB) {
+    const s = SCHED.shifts.find(x => x.id == (dupB || delB).dataset[dupB ? 'dup' : 'del']);
+    if (delB && !confirm('Delete this shift?')) return;
+    try { await rpc('clock_admin_save_shift', delB ? { ...shiftArgs(s), p_delete: true } : { ...shiftArgs(s), p_id: null }); } catch (err) { toast(err.message); return; }
+    toast(delB ? 'Deleted' : 'Duplicated as a draft'); loadSched(); return;
+  }
   if (e.target.closest('[data-shiftedit]')) return;
-  const c = e.target.closest('[data-cell]'); if (!c) return;
-  const [type, id, day] = c.dataset.cell.split(':');
-  openShift(null, type === 'tech' ? { tech: Number(id), day } : { sub: Number(id), day });
+  const c = e.target.closest('[data-cell]'); if (c) openShift(null, presetFor(c.dataset.cell));
 });
+// drag a shift to another cell: move it (Alt/Option = copy)
+let dragId = null, dragFrom = null;
+$('sched-grid').addEventListener('dragstart', e => { const el = e.target.closest('[data-shiftedit]'); if (!el) return;
+  dragId = Number(el.dataset.shiftedit); dragFrom = el.closest('[data-cell]').dataset.cell; e.dataTransfer.effectAllowed = 'copyMove'; });
+$('sched-grid').addEventListener('dragover', e => { const c = e.target.closest('[data-cell]'); if (!c || dragId == null) return; e.preventDefault();
+  e.dataTransfer.dropEffect = e.altKey ? 'copy' : 'move'; document.querySelectorAll('.sg td.drop').forEach(x => x !== c && x.classList.remove('drop')); c.classList.add('drop'); });
+$('sched-grid').addEventListener('dragleave', e => { const c = e.target.closest('[data-cell]'); if (c && !c.contains(e.relatedTarget)) c.classList.remove('drop'); });
+$('sched-grid').addEventListener('dragend', () => { dragId = null; document.querySelectorAll('.sg td.drop').forEach(x => x.classList.remove('drop')); });
+$('sched-grid').addEventListener('drop', async e => {
+  const c = e.target.closest('[data-cell]'); if (!c || dragId == null) return; e.preventDefault();
+  const s = SCHED.shifts.find(x => x.id === dragId), copy = e.altKey, to = c.dataset.cell; dragId = null;
+  c.classList.remove('drop'); if (!s || (to === dragFrom && !copy)) return;
+  await moveShift(s, dragFrom, to, copy);
+});
+async function moveShift(s, from, to, copy) {
+  const [ft, fid] = from.split(':'), [tt, tid, day] = to.split(':'), n = Number(tid);
+  const shiftMs = (new Date(day + 'T12:00:00Z') - new Date(caymanDay(s.starts_at) + 'T12:00:00Z'));
+  const a = { ...shiftArgs(s), p_id: copy ? null : s.id, p_start: new Date(new Date(s.starts_at).getTime() + shiftMs).toISOString(), p_end: new Date(new Date(s.ends_at).getTime() + shiftMs).toISOString() };
+  if (tt === 'tech') a.p_tech = n;
+  else if (tt === 'sub') { a.p_subs = [...new Set(s.sub_ids.filter(x => !(ft === 'sub' && x === Number(fid))).concat(n))]; }
+  else if (tt === 'open') { a.p_tech = null; a.p_subs = []; }
+  else if (tt === 'job') a.p_job = n || null;
+  try { await rpc('clock_admin_save_shift', a); } catch (err) { toast(err.message); return; }
+  toast(copy ? 'Copied as a draft' : 'Moved'); loadSched();
+}
+$('btn-publish').onclick = async () => {
+  const d = SCHED.days, n = SCHED.shifts.filter(s => !s.published).length;
+  if (!confirm(`Publish ${n} draft shift(s) for this week? The techs and sub-workers on them will see them in their Schedule.`)) return;
+  try { const r = await rpc('clock_admin_publish', { p_code: CODE, p_from: d[0] + 'T00:00:00' + TZ_OFFSET, p_to: addDays(d[6], 1) + 'T00:00:00' + TZ_OFFSET }); toast(`Published ${r.published} shift(s)`); }
+  catch (e) { toast(e.message); return; }
+  loadSched();
+};
+$('btn-sched-csv').onclick = () => download(`schedule_${SCHED.days[0]}.csv`, [['Date', 'Start', 'End', 'Break (min)', 'Hours', 'Tech', 'Sub-workers', 'Job', 'Note', 'Status']]
+  .concat(SCHED.shifts.map(s => [caymanDay(s.starts_at), fmtTime(s.starts_at), fmtTime(s.ends_at), s.break_min || 0, shiftHours(s).toFixed(2), s.tech || (isOpenShift(s) ? 'OPEN' : ''), s.subs.join('; '), s.job || '', s.note || '', s.published ? 'Published' : 'Draft'])));
 $('btn-copy-week').onclick = async () => {
   const days = SCHED.days, prevFrom = addDays(days[0], -7);
   if (SCHED.shifts.length && !confirm(`This week already has ${SCHED.shifts.length} shift(s). Add last week's shifts on top?`)) return;
@@ -720,11 +825,10 @@ $('btn-copy-week').onclick = async () => {
   const prev = r.shifts.filter(s => { const d = caymanDay(s.starts_at); return d >= prevFrom && d < days[0]; });
   if (!prev.length) { toast('Last week has no shifts to copy.'); return; }
   try {
-    for (const s of prev) await rpc('clock_admin_save_shift', { p_code: CODE, p_id: null, p_tech: s.tech_id, p_job: s.job_id,
-      p_start: new Date(new Date(s.starts_at).getTime() + 7 * 864e5).toISOString(), p_end: new Date(new Date(s.ends_at).getTime() + 7 * 864e5).toISOString(),
-      p_note: s.note, p_subs: s.sub_ids, p_delete: false });
+    for (const s of prev) await rpc('clock_admin_save_shift', { ...shiftArgs(s), p_id: null,
+      p_start: new Date(new Date(s.starts_at).getTime() + 7 * 864e5).toISOString(), p_end: new Date(new Date(s.ends_at).getTime() + 7 * 864e5).toISOString() });
   } catch (e) { toast(e.message); }
-  toast(`Copied ${prev.length} shift(s)`); loadSched();
+  toast(`Copied ${prev.length} shift(s) as drafts`); loadSched();
 };
 
 // ---------- active tick boxes ----------

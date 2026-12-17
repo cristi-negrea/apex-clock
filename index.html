@@ -28,6 +28,7 @@
   .item .tag { flex:none; background:#e6f4ea; color:#1e7b34; border-radius:8px; padding:3px 8px; font-weight:600; }
   .jh { margin:6px 0 0; font-size:13px; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.03em; }
   .jobsearch { margin:0; }
+  .worknote { margin-top:8px; padding:8px 10px; background:#fff8e1; border-left:3px solid #f0b400; border-radius:6px; font-size:15px; }
   .pill { font-size:12px; font-weight:600; padding:4px 8px; border-radius:20px; background:#e3f6ea; color:var(--green); white-space:nowrap; }
   .pill.blue { background:#eaf4fb; color:var(--blue); }
   .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px; margin-bottom:14px; }
@@ -122,6 +123,7 @@
       <!-- sub: in -->
       <div id="sub-out" class="hidden">
         <div class="card status" id="sub-status"></div>
+        <div id="sub-out-today"></div>
         <label class="lbl">Unpaid break taken today</label>
         <div class="seg" data-breaks="sub"><button data-b="0">None</button><button data-b="30">30 min</button><button data-b="60">60 min</button></div>
         <label class="lbl">Note (optional)</label>
@@ -142,8 +144,9 @@
       <!-- tech: on a job -->
       <div id="tech-on" class="hidden">
         <div class="card status" id="tech-status"></div>
+        <div id="tech-on-today"></div>
         <div class="card" id="crew"></div>
-        <div class="seg" style="grid-template-columns:1fr 1fr">
+        <div class="seg" style="grid-template-columns:repeat(auto-fit,minmax(0,1fr))">
           <button data-act="show-switch">Switch job</button><button data-act="show-end">End day</button>
         </div>
         <div id="switch-box" class="hidden">
@@ -286,11 +289,14 @@ function renderClock() {
   document.querySelectorAll('.seg button.sel, .item.sel').forEach(b => b.classList.remove('sel'));
   document.querySelectorAll('#v-clock input[type=text]').forEach(i => i.value = '');
   const ts = todaysShifts();
-  const todayCard = ts.length ? `<div class="card shift today"><b>Scheduled today</b><br>${ts.map(s => shiftLine(s) + (ME.kind === 'sub' && s.tech ? ` · with ${esc(s.tech)}` : '')).join('<br>')}</div>` : '';
+  const noteHtml = n => esc(n).replace(/\n/g, '<br>');
+  const todayCard = ts.length ? `<div class="card shift today"><b>Scheduled today</b><br>${ts.map(s => shiftLine(s) + (ME.kind === 'sub' && s.tech ? ` · with ${esc(s.tech)}` : '')
+    + (s.note ? `<div class="worknote"><b>Work to do</b><br>${noteHtml(s.note)}</div>` : '')).join('<br>')}</div>` : '';
   if (ME.kind === 'sub') {
     const st = ME.status || {};
     if (st.in) {
       $('sub-status').innerHTML = `Clocked in at <b>${fmtTime(st.since)}</b><br>with <b>${esc(st.tech)}</b><br><span class="muted">${fmtDate(st.since)} · ${fmtDur(Date.now() - new Date(st.since))} so far</span>`;
+      $('sub-out-today').innerHTML = todayCard;
       $('sub-out').classList.remove('hidden');
     } else {
       $('sub-today').innerHTML = todayCard;
@@ -302,7 +308,13 @@ function renderClock() {
   } else {
     const open = ME.entries.find(e => !e.end_at);
     const jobItem = j => `<button class="item" data-job="${j.id}"><span>${esc(j.name)}${j.zoho_number || j.description ? `<br><small>${esc([j.zoho_number, j.description].filter(Boolean).join(' · '))}</small>` : ''}</span>${j.scheduled ? `<small class="tag">${j.today ? 'Today' : 'Scheduled'}</small>` : ''}</button>`;
+    const locked = ME.jobs.some(j => j.today);
     const jobsHtml = excl => {
+      if (locked) {
+        const tj = ME.jobs.filter(j => j.today && j.id !== excl);
+        return tj.length ? `<p class="jh">Your job today (set by the office)</p>${tj.map(jobItem).join('')}`
+          : '<p class="muted">You are on the job the office scheduled for you today. Ask the office if it needs to change.</p>';
+      }
       const mine = ME.jobs.filter(j => j.scheduled && j.id !== excl).sort((a, b) => b.today - a.today || a.name.localeCompare(b.name));
       const rest = ME.jobs.filter(j => !j.scheduled && j.active && j.id !== excl);
       if (!mine.length && !rest.length) return '<p class="muted">No jobs in the list yet. Type the job name below.</p>';
@@ -318,12 +330,16 @@ function renderClock() {
       $('crew').innerHTML = `<b>Your crew right now</b>` + (ME.crew.length
         ? ME.crew.map(c => `<div class="row"><span>${esc(c.name)}</span><span class="r muted">in since ${fmtTime(c.since)}</span></div>`).join('')
         : '<p class="muted" style="margin:6px 0 0">No sub-workers are clocked in with you.</p>');
+      $('tech-on-today').innerHTML = todayCard;
       document.querySelector('[data-jobs="switch"]').innerHTML = jobsHtml(open.job_id);
+      $('switch-newjob').classList.toggle('hidden', locked);
+      document.querySelector('[data-act="show-switch"]').classList.toggle('hidden', locked && !ME.jobs.some(j => j.today && j.id !== open.job_id));
       $('switch-box').classList.add('hidden'); $('end-box').classList.add('hidden');
       $('tech-on').classList.remove('hidden');
     } else {
       $('tech-today').innerHTML = todayCard;
       document.querySelector('[data-jobs="start"]').innerHTML = jobsHtml(null);
+      $('start-newjob').classList.toggle('hidden', locked);
       const sched = ts.find(s => s.job_id && ME.jobs.some(j => j.id === s.job_id));
       if (sched) { pick.job = sched.job_id; document.querySelector(`[data-jobs="start"] [data-job="${sched.job_id}"]`).classList.add('sel'); }
       $('tech-off').classList.remove('hidden');
@@ -350,10 +366,11 @@ const g = () => ({ p_lat: gps && gps.lat, p_lng: gps && gps.lng, p_acc: gps && g
 async function act(btn, fn) {
   btn.disabled = true; const label = btn.textContent; btn.textContent = 'Saving…'; showErr('clock-err', '');
   if (ME.capture_gps) getGps();
-  try { await fn(); }
+  try { await fn(); btn.textContent = label; }
   catch (e) {
+    btn.textContent = label;
     if (e.code === 'signed_out') { localStorage.removeItem(TOK_KEY); return signInStart(); }
-    showErr('clock-err', e.message); btn.textContent = label; validate();
+    showErr('clock-err', e.message); validate();
   }
 }
 function done(color, title, at, detail) {

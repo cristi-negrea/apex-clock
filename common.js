@@ -25,6 +25,7 @@ const ERRORS = {
   same_job: 'You are already on that job.',
   end_before_start: 'The end time is before the start time.',
   nobody_on_shift: 'Pick a tech or at least one sub for the shift.',
+  job_locked: 'The office set your job for today. Ask the office if it needs to change.',
   email_not_setup: 'Add the sending mailbox and its app password in Settings first.',
   email_no_recipients: 'Add who the email goes to in Settings.',
   bad_token: 'Not allowed.',
