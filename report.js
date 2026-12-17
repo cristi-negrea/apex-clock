@@ -168,7 +168,7 @@ function matchJobs(shifts, blocks, techKeyById) {
       if (z > a) { perJob.set(b.job, (perJob.get(b.job) || 0) + (z - a)); matched += z - a; cursor = z; }
     }
     if (!mine.length) {
-      lines.push({ shift: s, job: '— no tech job found —', hours: s.net, flag: 'Tech has no When I Work time' });
+      lines.push({ shift: s, job: '— no tech job found —', hours: s.net, flag: 'Tech has no job time' });
       continue;
     }
     for (const [job, ms] of perJob) lines.push({ shift: s, job, hours: ms * ratio / 3.6e6, flag: null });
@@ -178,4 +178,23 @@ function matchJobs(shifts, blocks, techKeyById) {
   return lines;
 }
 
-if (typeof module !== 'undefined') module.exports = { buildShifts, techSummary, readCSV, toCSV, caymanMs, guessColumns, wiwBlocks, matchJobs, norm };
+// Tech job entries (from the app) with hours and problem flags.
+function techEntries(entries, nowMs = Date.now()) {
+  return [...entries].sort((a, b) => new Date(a.start_at) - new Date(b.start_at) || a.id - b.id).map(e => {
+    const startMs = new Date(e.start_at).getTime(), endMs = e.end_at ? new Date(e.end_at).getTime() : null;
+    const flags = [];
+    if (!endMs) flags.push(nowMs - startMs < 16 * 3600 * 1000 ? 'Still on job' : 'No end');
+    const gross = ((endMs || nowMs) - startMs) / 3.6e6;
+    if (gross > 14) flags.push('Over 14h');
+    if (e.edited) flags.push('Edited');
+    const net = endMs ? Math.max(0, gross - (e.break_min || 0) / 60) : (flags[0] === 'Still on job' ? gross : null);
+    return { ...e, startMs, endMs, day: caymanDay(startMs), breakMin: e.break_min || 0, gross, net, flags };
+  });
+}
+// Blocks for matchJobs() from app tech time. techKey is the tech id as text.
+function appBlocks(entries, nowMs = Date.now()) {
+  return entries.map(e => ({ techKey: String(e.tech_id), startMs: new Date(e.start_at).getTime(),
+    endMs: e.end_at ? new Date(e.end_at).getTime() : nowMs, job: e.job || '(no job name)' }));
+}
+
+if (typeof module !== 'undefined') module.exports = { buildShifts, techSummary, readCSV, toCSV, caymanMs, guessColumns, wiwBlocks, matchJobs, norm, techEntries, appBlocks };

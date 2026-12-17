@@ -1,0 +1,3 @@
+{ "name": "Apex Clock", "short_name": "Apex Clock", "start_url": "/", "display": "standalone",
+  "background_color": "#f3f5f8", "theme_color": "#0f2a44",
+  "icons": [{ "src": "icon-180.png", "sizes": "180x180", "type": "image/png" }, { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }] }

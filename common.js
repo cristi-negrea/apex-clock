@@ -16,7 +16,16 @@ const ERRORS = {
   name_required: 'Enter a name.',
   pin_4_digits: 'PIN must be exactly 4 digits.',
   code_6_digits: 'Admin code must be at least 6 digits.',
-  missing_fields: 'Fill in all fields.'
+  missing_fields: 'Fill in all fields.',
+  need_new_pin: 'Choose a 4-digit PIN.',
+  pin_locked: 'Too many wrong PINs. Wait 15 minutes or ask the office.',
+  signed_out: 'You have been signed out. Sign in again.',
+  unknown_person: 'Your name was not found. Ask the office.',
+  pick_job: 'Pick a job.',
+  same_job: 'You are already on that job.',
+  end_before_start: 'The end time is before the start time.',
+  nobody_on_shift: 'Pick a tech or at least one sub for the shift.',
+  tech_already_open: 'That tech already has an open job. Close it first.'
 };
 
 async function rpc(fn, args = {}) {
