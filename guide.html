@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Apex Sub Clock-In: Guide</title>
+<style>
+  @page { size: Letter; margin: 16mm 17mm 18mm; }
+  * { box-sizing: border-box; }
+  body { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; font-size: 11pt; line-height: 1.45; color: #1b2733; margin: 0; }
+  h1 { font-size: 26pt; margin: 0 0 4px; color: #0f2a44; line-height: 1.15; }
+  h2 { font-size: 16pt; color: #0f2a44; margin: 0 0 8px; padding-top: 2px; border-bottom: 2px solid #3090C7; padding-bottom: 4px; }
+  h3 { font-size: 12.5pt; margin: 16px 0 6px; color: #0f2a44; }
+  p { margin: 0 0 8px; }
+  ol, ul { margin: 0 0 10px; padding-left: 20px; } li { margin-bottom: 4px; }
+  .page { page-break-after: always; }
+  .page:last-child { page-break-after: auto; }
+  .cover-band { background: #0f2a44; color: #fff; padding: 26px 26px 22px; border-radius: 10px; margin-bottom: 18px; }
+  .cover-band h1 { color: #fff; }
+  .cover-band .sub { color: #b9cde0; font-size: 12.5pt; }
+  .links { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 14px 0 16px; }
+  .link { border: 1.5px solid #cfe2f0; background: #f2f8fc; border-radius: 10px; padding: 12px 14px; }
+  .link b { display: block; font-size: 10pt; color: #50677d; text-transform: uppercase; letter-spacing: .5px; margin-bottom: 3px; }
+  .link span { font-size: 13pt; font-weight: 700; color: #0f2a44; }
+  .note { background: #fff7e8; border: 1px solid #f1dcb0; border-radius: 8px; padding: 9px 12px; margin: 10px 0; font-size: 10.5pt; }
+  .tip { background: #eef7ee; border: 1px solid #cfe7cf; border-radius: 8px; padding: 9px 12px; margin: 10px 0; font-size: 10.5pt; }
+  table { border-collapse: collapse; width: 100%; margin: 6px 0 12px; font-size: 10.5pt; }
+  th, td { border: 1px solid #dde4ec; padding: 6px 8px; text-align: left; vertical-align: top; }
+  th { background: #f1f5f9; font-weight: 700; }
+  .phones { display: flex; gap: 14px; align-items: flex-start; margin: 8px 0 6px; }
+  .phones figure { margin: 0; flex: 1; }
+  .phones img { width: 100%; border: 1px solid #d6dde5; border-radius: 10px; }
+  figcaption { font-size: 9pt; color: #5b6b7b; margin-top: 3px; text-align: center; }
+  .shot { width: 100%; border: 1px solid #d6dde5; border-radius: 6px; margin: 4px 0 2px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .steps { counter-reset: s; list-style: none; padding-left: 0; }
+  .steps > li { counter-increment: s; position: relative; padding-left: 30px; margin-bottom: 7px; }
+  .steps > li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 21px; height: 21px; border-radius: 50%; background: #3090C7; color: #fff; font-weight: 700; font-size: 10pt; text-align: center; line-height: 21px; }
+  .flag { display: inline-block; font-size: 9pt; font-weight: 700; padding: 1px 7px; border-radius: 20px; background: #fdecec; color: #9b2c2c; white-space: nowrap; }
+  .flag.g { background: #e3f6ea; color: #1f7a45; } .flag.a { background: #fff4e0; color: #a86b12; } .flag.n { background: #eef2f7; color: #4a5868; }
+  .small { font-size: 9.5pt; color: #5b6b7b; }
+  .check li { list-style: none; position: relative; } .check { padding-left: 22px; }
+  .check li::before { content: ""; position: absolute; left: -20px; top: 3px; width: 11px; height: 11px; border: 1.5px solid #3090C7; border-radius: 3px; }
+  .avoid { break-inside: avoid; }
+</style></head>
+<body>
+
+<!-- PAGE 1 -->
+<section class="page">
+  <div class="cover-band">
+    <h1>Apex Sub Clock-In</h1>
+    <div class="sub">How it works and how to use it · Guide for Rajive Sobah · Prototype, December 2026</div>
+  </div>
+
+  <div class="links">
+    <div class="link"><b>Punch page (for sub-workers)</b><span>apex-clock.vercel.app</span></div>
+    <div class="link"><b>Admin page (for the office)</b><span>apex-clock.vercel.app/admin</span></div>
+  </div>
+  <p class="small">The admin code is sent to you separately by Cristian. It is not printed in this guide, so the guide can be shared safely. Once the address is set up, both links will move to <b>clock.apexgroup.ky</b>.</p>
+
+  <h2>What it is</h2>
+  <p>This replaces the Jotform "Sub Clock-In" form. Sub-workers still don't need accounts or passwords. They open one link on their phone, tap their name, tap the tech they're working with, and clock in. At the end of the day they clock out and say how much unpaid break they took.</p>
+  <p>The office gets an admin page that pairs every clock-in with its clock-out, works out paid hours, shows missing punches, and splits each sub's hours across the jobs their tech worked on in When I Work.</p>
+
+  <h3>What's better than the Jotform form</h3>
+  <table>
+    <tr><th style="width:34%">Topic</th><th>Jotform today</th><th>New app</th></tr>
+    <tr><td>Clock in or out</td><td>Sub has to choose; easy to pick the wrong one</td><td>The app knows if the sub is already in and only shows the right button</td></tr>
+    <tr><td>Double or missing punches</td><td>Not stopped</td><td>Can't clock in twice; missing punches are flagged for the office</td></tr>
+    <tr><td>Break</td><td>Asked at the start of the day</td><td>Asked at clock-out, when they know what break they really took</td></tr>
+    <tr><td>Hours</td><td>Worked out by hand from submissions</td><td>Calculated automatically, by sub, by tech and by job</td></tr>
+    <tr><td>Matching to jobs</td><td>Manual</td><td>Upload the When I Work export and the split is done for you</td></tr>
+    <tr><td>Location</td><td>None</td><td>Optional GPS stamp on each punch, with a map link</td></tr>
+    <tr><td>Buddy punching</td><td>Anyone can submit for anyone</td><td>Optional 4-digit PIN per sub</td></tr>
+    <tr><td>Cost and data</td><td>Jotform subscription and limits</td><td>Runs on Apex's own setup; Apex owns the data</td></tr>
+  </table>
+</section>
+
+<!-- PAGE 2 -->
+<section class="page">
+  <h2>Part 1 · For sub-workers: clocking in and out</h2>
+
+  <h3>One-time setup on the phone</h3>
+  <ol class="steps">
+    <li>Open <b>apex-clock.vercel.app</b> in the phone's browser (send it to them by WhatsApp).</li>
+    <li><b>iPhone:</b> tap the Share button, then <b>Add to Home Screen</b>. <b>Android:</b> tap the ⋮ menu, then <b>Add to Home screen</b> (or <b>Install app</b>).</li>
+    <li>An "Apex Clock" icon appears on the home screen. From now on they just tap the icon.</li>
+    <li>The first time, they tap their own name. The phone remembers it, so next time it opens straight on their screen.</li>
+  </ol>
+  <div class="note">If the phone asks to use location, they should tap <b>Allow</b>. If they refuse, the punch still works, it just has no map link.</div>
+
+  <h3>Clocking in (start of the shift)</h3>
+  <ol class="steps">
+    <li>Tap the Apex Clock icon. (First time only: tap your name.)</li>
+    <li>Tap the <b>tech you are working with today</b>.</li>
+    <li>Optional: type a note, for example the site name.</li>
+    <li>Tap the green <b>Clock IN</b> button. A green tick shows the time recorded.</li>
+  </ol>
+
+  <div class="phones">
+    <figure><img src="img/p1_who.png"><figcaption>First time: tap your name</figcaption></figure>
+    <figure><img src="img/p2_in.png"><figcaption>Pick the tech, then Clock IN (below the list)</figcaption></figure>
+    <figure><img src="img/p3_done_in.png"><figcaption>Confirmation</figcaption></figure>
+  </div>
+  <p class="small">Screens in this guide show sample data.</p>
+</section>
+
+<!-- PAGE 3 -->
+<section class="page">
+  <h3 style="margin-top:0">Clocking out (end of the shift)</h3>
+  <ol class="steps">
+    <li>Tap the Apex Clock icon. It shows when you clocked in and which tech you're with.</li>
+    <li>Tap the unpaid break you took: <b>None</b>, <b>30 min</b> or <b>60 min</b>.</li>
+    <li>Tap the red <b>Clock OUT</b> button. The confirmation shows the shift and the paid hours.</li>
+  </ol>
+  <div class="phones" style="max-width:68%">
+    <figure><img src="img/p4_out.png"><figcaption>Choose the break, then Clock OUT</figcaption></figure>
+    <figure><img src="img/p5_done_out.png"><figcaption>Shift summary</figcaption></figure>
+  </div>
+
+  <h3>Rules to give the sub-workers</h3>
+  <ul>
+    <li>Clock in when you start, clock out when you finish. The time recorded is the moment you tap the button.</li>
+    <li>Always pick the tech you are actually working with that day.</li>
+    <li>If you forget to clock in or out, or picked the wrong tech, tell the office. Don't try to fix it by punching again.</li>
+    <li>Use your own phone and your own name. If you share a phone, tap <b>Not you? / Change name</b> first.</li>
+  </ul>
+  <div class="tip">If a sub-worker changes tech in the middle of the day, they clock out and clock in again with the new tech.</div>
+</section>
+
+<!-- PAGE 4 -->
+<section class="page">
+  <h2>Part 2 · For the office: the admin page</h2>
+  <p>Open <b>apex-clock.vercel.app/admin</b> on a computer and enter the admin code. The page has six tabs along the top.</p>
+
+  <h3>Who's in now</h3>
+  <p>A live view of who is clocked in, since when, with which tech, and where they punched (map link). It refreshes every minute.</p>
+  <img class="shot" src="img/a1_now.png">
+
+  <h3>Shifts</h3>
+  <p>Every shift for the chosen dates: sub, tech, in and out times, break, paid hours and any problems. Use <b>This week</b> or <b>Last week</b>, or pick dates. Filter by tech or sub, or tick <b>Only problems</b>. <b>Download CSV</b> gives you the same list for Excel or payroll.</p>
+  <img class="shot" src="img/a2_shifts.png">
+</section>
+
+<!-- PAGE 5 -->
+<section class="page">
+  <h3 style="margin-top:0">What the problem labels mean</h3>
+  <table>
+    <tr><th style="width:26%">Label</th><th>Meaning and what to do</th></tr>
+    <tr><td><span class="flag">No clock-out</span></td><td>The sub clocked in but never clocked out. Ask them what time they finished, then click <b>Add out</b> on that row.</td></tr>
+    <tr><td><span class="flag">No clock-in</span></td><td>A clock-out with no clock-in before it. Click <b>Add in</b> and enter the start time.</td></tr>
+    <tr><td><span class="flag g">Still clocked in</span></td><td>Normal during the working day. Shows as "No clock-out" after 16 hours.</td></tr>
+    <tr><td><span class="flag">Over 14h</span></td><td>Very long shift. Usually a forgotten clock-out the day before. Check and correct.</td></tr>
+    <tr><td><span class="flag n">Edited</span></td><td>Someone in the office changed or added this punch. For your records only.</td></tr>
+  </table>
+
+  <div class="two avoid">
+    <div>
+      <h3>Fixing a punch</h3>
+      <ol class="steps">
+        <li>In <b>Shifts</b>, click the time you want to correct.</li>
+        <li>Change the date, time (Cayman time), tech, break or note.</li>
+        <li>Click <b>Save</b>. The shift is recalculated and marked <span class="flag n">Edited</span>.</li>
+      </ol>
+      <h3>Adding a missing punch</h3>
+      <ol class="steps">
+        <li>Click <b>Add out</b> / <b>Add in</b> on the row, or <b>+ Add missing punch</b> at the top.</li>
+        <li>Check the sub, tech, type and date, and enter the time.</li>
+        <li>For a clock-out, enter the break in minutes. Click <b>Save</b>.</li>
+      </ol>
+      <p class="small">Delete removes a punch for good. Use it only for a genuine duplicate.</p>
+    </div>
+    <div><img class="shot" src="img/a6_edit.png"></div>
+  </div>
+
+  <h3>By tech</h3>
+  <p>For each day and each tech: which sub-workers were with them, their paid hours, and the total sub hours for that tech. It uses the dates and filters from the Shifts tab and can be downloaded as CSV.</p>
+  <img class="shot" src="img/a3_bytech.png">
+</section>
+
+<!-- PAGE 6 -->
+<section class="page">
+  <h2>Part 3 · Matching sub hours to jobs (When I Work)</h2>
+  <p>The techs clock into jobs in When I Work. The sub-workers only say which tech they were with. The <b>Job match</b> tab puts the two together: wherever a sub's shift overlaps a job their tech was clocked into, those hours go to that job.</p>
+
+  <h3>Step by step</h3>
+  <ol class="steps">
+    <li><b>Export from When I Work.</b> In When I Work, open <b>Timesheets</b>, pick the pay period, click <b>Export</b> and choose <b>Export All Timesheets</b>. For other dates, use <b>Custom Export</b> (needs the paid Attendance plan). Save the CSV file. You need supervisor, manager or admin access.</li>
+    <li><b>Upload it.</b> In the admin page, open <b>Job match (When I Work)</b> and choose the file.</li>
+    <li><b>Check the columns.</b> The app guesses which column is the tech name, date, start, end and job/site. If one is wrong, pick the right column from the list.</li>
+    <li><b>Check the names.</b> If a name in When I Work is spelled differently from the tech list (for example a nickname), the app asks you to pick which tech it is.</li>
+    <li><b>Run match.</b> The app loads the sub punches for the same dates automatically.</li>
+    <li><b>Read and download.</b> At the top you get total sub hours per job. Below is the detail for each sub and each job. Click <b>Download CSV</b> for Excel.</li>
+  </ol>
+  <img class="shot" src="img/a4a_match_setup.png">
+  <div class="note">The first real export matters: When I Work exports can be laid out differently depending on how jobs are recorded (job, site, position or notes). Please send Cristian one export from a normal week so the matching can be checked against real data.</div>
+</section>
+
+<!-- PAGE 7 -->
+<section class="page">
+  <h3 style="margin-top:0">Reading the result</h3>
+  <img class="shot" src="img/a4b_match.png">
+  <table>
+    <tr><th style="width:30%">Line</th><th>Meaning</th></tr>
+    <tr><td>Job name with hours</td><td>Sub hours charged to that job.</td></tr>
+    <tr><td><span class="flag a">Unallocated</span> outside tech jobs</td><td>The sub was clocked in but their tech had no job running: travel, yard time, or the sub started before the tech. Review these.</td></tr>
+    <tr><td>No tech job found</td><td>The tech has no When I Work time for that shift. Either the sub picked the wrong tech, or the tech didn't clock in.</td></tr>
+    <tr><td>Incomplete punch</td><td>The shift has a missing clock-in or clock-out. Fix it in <b>Shifts</b> and run the match again.</td></tr>
+  </table>
+
+  <h3>Worked example</h3>
+  <p>Milan Thapa clocks in at <b>7:00</b> with Denmar Spence and clocks out at <b>16:00</b> with a <b>30-minute</b> break: 9 hours on site, <b>8.5 paid hours</b>. In When I Work, Denmar was on Job A from 7:15 to 11:00 and on Job B from 11:30 to 16:00.</p>
+  <table>
+    <tr><th>Part of Milan's day</th><th>Time on site</th><th>Paid hours (break taken off proportionally)</th></tr>
+    <tr><td>Job A (7:15 to 11:00)</td><td>3h 45m</td><td>3.54</td></tr>
+    <tr><td>Job B (11:30 to 16:00)</td><td>4h 30m</td><td>4.25</td></tr>
+    <tr><td>Outside tech jobs (7:00 to 7:15 and 11:00 to 11:30)</td><td>0h 45m</td><td>0.71</td></tr>
+    <tr><th>Total</th><th>9h 00m</th><th>8.50</th></tr>
+  </table>
+  <p class="small">The 30-minute break is spread across the parts of the day in proportion to their length. If you'd rather take the break off one job only, or count travel time differently, this can be changed.</p>
+</section>
+
+<!-- PAGE 8 -->
+<section class="page">
+  <h2>Part 4 · Managing people and settings</h2>
+  <div class="two">
+    <div>
+      <h3 style="margin-top:4px">People</h3>
+      <ul>
+        <li><b>+ Add sub</b> / <b>+ Add tech</b> to add someone. They appear on the punch page right away.</li>
+        <li><b>Edit</b> to fix a spelling. Their past punches stay linked.</li>
+        <li>Untick <b>Active</b> when someone leaves. They disappear from the punch page, but their history stays in the reports.</li>
+        <li><b>PIN (optional):</b> give a sub a 4-digit PIN and they must type it to punch. Type <b>0</b> to remove a PIN.</li>
+      </ul>
+      <h3>Settings</h3>
+      <ul>
+        <li>Turn the GPS stamp on or off.</li>
+        <li>Change the admin code (6 digits or more). After 10 wrong codes, the admin page locks for 15 minutes.</li>
+      </ul>
+    </div>
+    <div><img class="shot" src="img/a5_people.png"></div>
+  </div>
+
+  <h2 style="margin-top:14px">Suggested weekly routine</h2>
+  <ul class="check">
+    <li><b>Daily (2 minutes):</b> look at <b>Who's in now</b> late in the day and remind anyone who forgot to clock out.</li>
+    <li><b>Weekly:</b> open <b>Shifts</b> → <b>Last week</b> → tick <b>Only problems</b>. Fix every missing punch.</li>
+    <li>Export last week from When I Work and run the <b>Job match</b>. Review the <span class="flag a">Unallocated</span> and "no tech job found" lines.</li>
+    <li>Download the CSVs you need for payroll and job costing.</li>
+  </ul>
+
+  <h2 style="margin-top:14px">Next steps for this prototype</h2>
+  <ol>
+    <li><b>Test week:</b> try it with two or three subs alongside Jotform and compare the hours.</li>
+    <li><b>Send a real When I Work export</b> to Cristian so the job matching can be checked.</li>
+    <li><b>Decide:</b> PINs for subs (yes/no), GPS stamp (yes/no), and how the break should be applied to jobs.</li>
+    <li><b>Address:</b> whoever manages the apexgroup.ky domain adds one DNS record (CNAME "clock") so the app moves to <b>clock.apexgroup.ky</b>.</li>
+    <li><b>Go live:</b> send the link to all subs, add it to their home screens, and switch off the Jotform form.</li>
+  </ol>
+  <p class="small">Questions or changes: Cristian Negrea · purchasing@apexgroup.ky</p>
+</section>
+</body></html>

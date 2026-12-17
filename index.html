@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Apex Sub Clock-In</title>
+<meta name="theme-color" content="#0f2a44">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Apex Clock">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<link rel="manifest" href="manifest.json">
+<style>
+  :root { --navy:#0f2a44; --blue:#3090C7; --green:#1f9d55; --red:#d64545; --bg:#f3f5f8; --card:#fff; --muted:#6b7785; --line:#e2e7ee; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; background:var(--bg); color:#17212b; }
+  header { background:var(--navy); color:#fff; padding:calc(14px + env(safe-area-inset-top)) 18px 14px; display:flex; justify-content:space-between; align-items:center; }
+  header b { font-size:17px; letter-spacing:.2px; }
+  header .clock { font-size:15px; opacity:.85; font-variant-numeric:tabular-nums; }
+  main { max-width:520px; margin:0 auto; padding:16px 16px 40px; }
+  h1 { font-size:22px; margin:6px 0 4px; }
+  .sub { color:var(--muted); margin:0 0 14px; font-size:15px; }
+  .list { display:grid; gap:8px; }
+  .item { display:flex; align-items:center; justify-content:space-between; width:100%; padding:16px; font-size:17px; background:var(--card); border:1.5px solid var(--line); border-radius:12px; text-align:left; cursor:pointer; color:inherit; }
+  .item.sel { border-color:var(--blue); background:#eaf4fb; }
+  .pill { font-size:12px; font-weight:600; padding:4px 8px; border-radius:20px; background:#e3f6ea; color:var(--green); white-space:nowrap; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px; margin-bottom:14px; }
+  .status { font-size:16px; line-height:1.45; }
+  .status b { font-size:20px; }
+  label.lbl { display:block; font-weight:600; margin:16px 0 8px; }
+  .seg { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+  .seg button { padding:15px 6px; font-size:16px; border-radius:10px; border:1.5px solid var(--line); background:#fff; cursor:pointer; color:inherit; }
+  .seg button.sel { border-color:var(--blue); background:#eaf4fb; font-weight:600; }
+  input[type=text], input[type=password], input[type=tel] { width:100%; padding:14px; font-size:17px; border:1.5px solid var(--line); border-radius:10px; background:#fff; }
+  .big { width:100%; padding:20px; font-size:20px; font-weight:700; border:0; border-radius:14px; color:#fff; margin-top:20px; cursor:pointer; }
+  .big.in { background:var(--green); } .big.out { background:var(--red); }
+  .big:disabled { opacity:.45; }
+  .link { background:none; border:0; color:var(--blue); font-size:15px; padding:10px 0; cursor:pointer; }
+  .err { background:#fdeaea; color:#9b2c2c; border-radius:10px; padding:12px; margin-top:14px; display:none; }
+  .done { text-align:center; padding:30px 10px; }
+  .done .tick { width:84px; height:84px; border-radius:50%; margin:0 auto 14px; display:flex; align-items:center; justify-content:center; font-size:44px; color:#fff; }
+  .done h1 { font-size:26px; } .done .t { font-size:40px; font-weight:700; margin:6px 0; font-variant-numeric:tabular-nums; }
+  .hidden { display:none !important; }
+  .search { margin-bottom:10px; }
+  .foot { text-align:center; color:var(--muted); font-size:13px; margin-top:26px; }
+</style>
+</head>
+<body>
+<header><b>Apex Group · Sub Clock-In</b><span class="clock" id="clock"></span></header>
+<main>
+  <div id="loading" class="sub">Loading…</div>
+
+  <!-- Step 1: who are you -->
+  <section id="s-who" class="hidden">
+    <h1>Who are you?</h1>
+    <p class="sub">Tap your name.</p>
+    <div class="list" id="subs"></div>
+  </section>
+
+  <!-- Step 2a: clock in -->
+  <section id="s-in" class="hidden">
+    <h1 id="in-name"></h1>
+    <p class="sub">You are <b>not clocked in</b>. <button class="link" data-act="change">Not you?</button></p>
+    <label class="lbl">Which tech are you working with today?</label>
+    <div class="list" id="techs"></div>
+    <label class="lbl">Note (optional)</label>
+    <input type="text" id="in-note" maxlength="200" placeholder="e.g. site name">
+    <div class="pinwrap hidden"><label class="lbl">Your PIN</label><input type="tel" inputmode="numeric" maxlength="4" class="pin" autocomplete="off"></div>
+    <button class="big in" id="btn-in" disabled>Clock IN</button>
+    <div class="err" id="in-err"></div>
+  </section>
+
+  <!-- Step 2b: clock out -->
+  <section id="s-out" class="hidden">
+    <h1 id="out-name"></h1>
+    <div class="card status" id="out-status"></div>
+    <label class="lbl">Unpaid break taken today</label>
+    <div class="seg" id="breaks">
+      <button data-b="0">None</button><button data-b="30">30 min</button><button data-b="60">60 min</button>
+    </div>
+    <label class="lbl">Note (optional)</label>
+    <input type="text" id="out-note" maxlength="200">
+    <div class="pinwrap hidden"><label class="lbl">Your PIN</label><input type="tel" inputmode="numeric" maxlength="4" class="pin" autocomplete="off"></div>
+    <button class="big out" id="btn-out" disabled>Clock OUT</button>
+    <p class="sub" style="margin-top:10px">Not you? <button class="link" data-act="change">Change name</button></p>
+    <div class="err" id="out-err"></div>
+  </section>
+
+  <!-- Done -->
+  <section id="s-done" class="hidden done">
+    <div class="tick" id="done-tick">✓</div>
+    <h1 id="done-title"></h1>
+    <div class="t" id="done-time"></div>
+    <p class="sub" id="done-detail"></p>
+    <button class="link" data-act="home">Done</button>
+  </section>
+
+  <div class="foot">Wrong punch or forgot to clock? Tell the office.</div>
+</main>
+
+<script src="common.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+let data = null, me = null, tech = null, brk = null, gps = null;
+
+function show(id) {
+  ['loading','s-who','s-in','s-out','s-done'].forEach(s => $(s).classList.toggle('hidden', s !== id));
+  window.scrollTo(0, 0);
+}
+function tick() { $('clock').textContent = new Date().toLocaleTimeString('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' }); }
+setInterval(tick, 10000); tick();
+
+async function load() {
+  show('loading');
+  try { data = await rpc('clock_bootstrap'); }
+  catch (e) { $('loading').textContent = e.message; return; }
+  if (data.capture_gps) getGps();
+  const saved = Number(localStorage.getItem('apexclock_me'));
+  me = data.subs.find(s => s.id === saved) || null;
+  me ? openMe() : renderWho();
+}
+
+function renderWho() {
+  $('subs').innerHTML = data.subs.map(s =>
+    `<button class="item" data-sub="${s.id}"><span>${esc(s.name)}</span>${s.in ? '<span class="pill">Clocked in</span>' : ''}</button>`).join('');
+  show('s-who');
+}
+
+function openMe() {
+  localStorage.setItem('apexclock_me', me.id);
+  tech = null; brk = null;
+  document.querySelectorAll('.pinwrap').forEach(w => w.classList.toggle('hidden', !me.has_pin));
+  document.querySelectorAll('.pin').forEach(p => p.value = '');
+  $('in-err').style.display = $('out-err').style.display = 'none';
+  if (me.in) {
+    $('out-name').textContent = me.name;
+    $('out-status').innerHTML = `Clocked in at <b>${fmtTime(me.since)}</b><br>with <b>${esc(me.tech)}</b><br><span style="color:var(--muted)">${fmtDate(me.since)} · ${fmtDur(Date.now() - new Date(me.since))} so far</span>`;
+    $('out-note').value = '';
+    document.querySelectorAll('#breaks button').forEach(b => b.classList.remove('sel'));
+    validate(); show('s-out');
+  } else {
+    $('in-name').textContent = me.name;
+    $('techs').innerHTML = data.techs.map(t => `<button class="item" data-tech="${t.id}">${esc(t.name)}</button>`).join('');
+    $('in-note').value = '';
+    validate(); show('s-in');
+  }
+}
+
+function pinVal(section) { const p = $(section).querySelector('.pin'); return p ? p.value.trim() : ''; }
+function validate() {
+  const pinOk = s => !me.has_pin || /^\d{4}$/.test(pinVal(s));
+  $('btn-in').disabled = !(tech && pinOk('s-in'));
+  $('btn-out').disabled = !(brk !== null && pinOk('s-out'));
+}
+
+function getGps() {
+  if (!navigator.geolocation) return;
+  navigator.geolocation.getCurrentPosition(
+    p => gps = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy },
+    () => gps = null, { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 });
+}
+
+async function punch(kind) {
+  const btn = $(kind === 'in' ? 'btn-in' : 'btn-out'), errEl = $(kind === 'in' ? 'in-err' : 'out-err');
+  btn.disabled = true; const label = btn.textContent; btn.textContent = 'Saving…'; errEl.style.display = 'none';
+  if (data.capture_gps) getGps();
+  try {
+    const r = await rpc('clock_punch', {
+      p_sub: me.id, p_kind: kind, p_tech: kind === 'in' ? tech : null,
+      p_pin: me.has_pin ? pinVal(kind === 'in' ? 's-in' : 's-out') : null,
+      p_break: kind === 'out' ? brk : 0,
+      p_note: $(kind === 'in' ? 'in-note' : 'out-note').value,
+      p_lat: gps && gps.lat, p_lng: gps && gps.lng, p_acc: gps && gps.acc
+    });
+    $('done-tick').style.background = kind === 'in' ? 'var(--green)' : 'var(--red)';
+    $('done-title').textContent = kind === 'in' ? `Clocked IN, ${r.name.split(' ')[0]}` : `Clocked OUT, ${r.name.split(' ')[0]}`;
+    $('done-time').textContent = fmtTime(r.at);
+    $('done-detail').textContent = kind === 'in'
+      ? `Working with ${r.tech}. Remember to clock out at the end of the shift.`
+      : `Shift with ${r.tech}: ${fmtTime(r.since)} – ${fmtTime(r.at)}, break ${r.break_min} min, ${fmtDur(new Date(r.at) - new Date(r.since) - r.break_min * 60000)} paid.`;
+    show('s-done');
+    setTimeout(() => { if (!$('s-done').classList.contains('hidden')) load(); }, 15000);
+  } catch (e) {
+    errEl.textContent = e.message; errEl.style.display = 'block';
+    btn.textContent = label; validate();
+  }
+}
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.sub) { me = data.subs.find(s => s.id == b.dataset.sub); openMe(); }
+  else if (b.dataset.tech) { tech = Number(b.dataset.tech); document.querySelectorAll('[data-tech]').forEach(x => x.classList.toggle('sel', x === b)); validate(); }
+  else if (b.dataset.b !== undefined) { brk = Number(b.dataset.b); document.querySelectorAll('#breaks button').forEach(x => x.classList.toggle('sel', x === b)); validate(); }
+  else if (b.dataset.act === 'change') { localStorage.removeItem('apexclock_me'); me = null; renderWho(); }
+  else if (b.dataset.act === 'home') load();
+  else if (b.id === 'btn-in') punch('in');
+  else if (b.id === 'btn-out') punch('out');
+});
+document.addEventListener('input', e => { if (e.target.classList.contains('pin')) validate(); });
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { hiddenAt = Date.now(); return; }
+  if (Date.now() - hiddenAt > 120000 && $('s-done').classList.contains('hidden')) load();
+});
+load();
+</script>
+</body>
+</html>

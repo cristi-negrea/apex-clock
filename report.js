@@ -1,0 +1,181 @@
+// Report logic: shifts, tech summary, When I Work job matching. No DOM here.
+const CAY_MS = 5 * 3600 * 1000; // Cayman = UTC-5
+
+// Pair punches into shifts for each sub.
+function buildShifts(punches, nowMs = Date.now()) {
+  const bySub = new Map();
+  [...punches].sort((a, b) => new Date(a.at) - new Date(b.at) || a.id - b.id)
+    .forEach(p => { if (!bySub.has(p.sub_id)) bySub.set(p.sub_id, []); bySub.get(p.sub_id).push(p); });
+  const shifts = [];
+  for (const [sub, list] of bySub) {
+    let open = null;
+    for (const p of list) {
+      if (p.kind === 'in') {
+        if (open) shifts.push(mk(sub, open, null, 'No clock-out'));
+        open = p;
+      } else {
+        if (open) { shifts.push(mk(sub, open, p, null)); open = null; }
+        else shifts.push(mk(sub, null, p, 'No clock-in'));
+      }
+    }
+    if (open) {
+      const age = nowMs - new Date(open.at);
+      shifts.push(mk(sub, open, null, age < 16 * 3600 * 1000 ? 'Still clocked in' : 'No clock-out'));
+    }
+  }
+  return shifts.sort((a, b) => a.startMs - b.startMs);
+}
+function mk(sub, pin, pout, flag) {
+  const inMs = pin ? new Date(pin.at).getTime() : null, outMs = pout ? new Date(pout.at).getTime() : null;
+  const brk = pout ? pout.break_min : 0;
+  const gross = inMs && outMs ? (outMs - inMs) / 3.6e6 : null;
+  const net = gross == null ? null : Math.max(0, gross - brk / 60);
+  const flags = [];
+  if (flag) flags.push(flag);
+  if (gross != null && gross > 14) flags.push('Over 14h');
+  if (pin && pout && pin.tech_id !== pout.tech_id) flags.push('Tech changed');
+  if ((pin && pin.edited) || (pout && pout.edited)) flags.push('Edited');
+  return {
+    sub_id: sub, tech_id: (pin || pout).tech_id, in: pin, out: pout, inMs, outMs,
+    startMs: inMs ?? outMs, day: caymanDay(inMs ?? outMs), breakMin: brk, gross, net, flags,
+    note: [pin && pin.note, pout && pout.note].filter(Boolean).join(' / ')
+  };
+}
+
+// Totals per tech per day.
+function techSummary(shifts, techName, subName) {
+  const m = new Map();
+  for (const s of shifts) {
+    const k = s.day + '|' + s.tech_id;
+    if (!m.has(k)) m.set(k, { day: s.day, tech: techName(s.tech_id), subs: [], hours: 0, issues: 0 });
+    const r = m.get(k);
+    r.subs.push(subName(s.sub_id) + (s.net != null ? ` (${s.net.toFixed(2)}h)` : ' (?)'));
+    r.hours += s.net || 0;
+    if (s.flags.some(f => f !== 'Edited')) r.issues++;
+  }
+  return [...m.values()].sort((a, b) => a.day.localeCompare(b.day) || a.tech.localeCompare(b.tech));
+}
+
+// ---------- CSV ----------
+function parseCSV(text) {
+  const rows = []; let row = [], f = '', q = false;
+  text = text.replace(/^\uFEFF/, '');
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) {
+      if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; }
+      else f += c;
+    } else if (c === '"') q = true;
+    else if (c === ',' || c === ';' || c === '\t') {
+      // accept the delimiter that the header uses
+      if (c === parseCSV._d) { row.push(f); f = ''; } else f += c;
+    }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i + 1] === '\n') i++;
+      row.push(f); f = ''; if (row.some(x => x.trim() !== '')) rows.push(row); row = [];
+    } else f += c;
+  }
+  row.push(f); if (row.some(x => x.trim() !== '')) rows.push(row);
+  return rows.map(r => r.map(x => x.trim()));
+}
+function detectDelim(text) {
+  const first = text.split(/\r?\n/)[0] || '';
+  const counts = [',', ';', '\t'].map(d => [d, first.split(d).length]);
+  counts.sort((a, b) => b[1] - a[1]);
+  return counts[0][0];
+}
+function readCSV(text) { parseCSV._d = detectDelim(text); return parseCSV(text); }
+function toCSV(rows) {
+  return rows.map(r => r.map(v => {
+    const s = v == null ? '' : String(v);
+    return /[",\n;]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }).join(',')).join('\r\n');
+}
+
+// ---------- date parsing for When I Work exports (Cayman local time) ----------
+const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+function parseDatePart(s) {
+  let m;
+  if ((m = s.match(/(\d{4})-(\d{1,2})-(\d{1,2})/))) return [+m[1], +m[2], +m[3]];
+  if ((m = s.match(/(\d{1,2})\/(\d{1,2})\/(\d{2,4})/))) { let y = +m[3]; if (y < 100) y += 2000; return [y, +m[1], +m[2]]; } // US M/D/Y
+  if ((m = s.match(/([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})/))) return [+m[3], MONTHS[m[1].toLowerCase()], +m[2]];
+  if ((m = s.match(/(\d{1,2})\s+([A-Za-z]{3})[a-z]*\.?,?\s+(\d{4})/))) return [+m[3], MONTHS[m[2].toLowerCase()], +m[1]];
+  return null;
+}
+function parseTimePart(s) {
+  // strip a leading date so its digits are not read as a time
+  const t = s.replace(/\d{4}-\d{1,2}-\d{1,2}T?/, ' ').replace(/\d{1,2}\/\d{1,2}\/\d{2,4}/, ' ');
+  const m = t.match(/(\d{1,2})(?::(\d{2}))?(?::\d{2})?\s*([ap])\.?m?\.?/i) || t.match(/(\d{1,2}):(\d{2})/);
+  if (!m) return null;
+  let h = +m[1]; const min = +(m[2] || 0); const ap = m[3] && m[3].toLowerCase();
+  if (ap === 'p' && h < 12) h += 12; if (ap === 'a' && h === 12) h = 0;
+  return [h, min];
+}
+// returns UTC ms
+function caymanMs(dateStr, timeStr) {
+  const d = parseDatePart(dateStr || timeStr || ''); const t = parseTimePart(timeStr || '');
+  if (!d || !t || !d[1]) return null;
+  return Date.UTC(d[0], d[1] - 1, d[2], t[0], t[1]) + CAY_MS;
+}
+
+const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
+
+// Guess which CSV columns hold what.
+function guessColumns(header) {
+  const h = header.map(norm), find = (...res) => { for (const re of res) { const i = h.findIndex(x => re.test(x)); if (i >= 0) return i; } return -1; };
+  return {
+    tech: find(/^(employee|user|name|employee name|full name)$/, /employee/, /name/),
+    first: find(/^first/), last: find(/^last/),
+    date: find(/^(date|shift date|day)$/, /date/),
+    start: find(/^(start|start time|clock in|in|time in|clock in time)$/, /start/, /clock in/, /\bin\b/),
+    end: find(/^(end|end time|clock out|out|time out|clock out time)$/, /end/, /clock out/, /\bout\b/),
+    job: find(/^(job|job site|site|location|position|task|project)$/, /job/, /site/, /location/, /position/)
+  };
+}
+
+// Turn CSV rows into tech job blocks using a column mapping.
+function wiwBlocks(rows, map) {
+  const out = [], bad = [];
+  rows.slice(1).forEach((r, i) => {
+    const name = map.tech >= 0 ? r[map.tech] : [r[map.first], r[map.last]].filter(Boolean).join(' ');
+    const dateStr = map.date >= 0 ? r[map.date] : '';
+    let s = caymanMs(dateStr || r[map.start], r[map.start]);
+    let e = caymanMs(dateStr || r[map.end] || r[map.start], r[map.end]);
+    if (!name || s == null || e == null) { bad.push(i + 2); return; }
+    if (e <= s) e += 24 * 3600 * 1000; // overnight
+    out.push({ name, nameKey: norm(name), startMs: s, endMs: e, job: (map.job >= 0 && r[map.job]) || '(no job name)' });
+  });
+  return { blocks: out, badRows: bad };
+}
+
+// Split each sub shift across the jobs the tech logged at the same time.
+// Break is taken off proportionally across the jobs (and unmatched time).
+function matchJobs(shifts, blocks, techKeyById) {
+  const lines = [];
+  for (const s of shifts) {
+    if (s.inMs == null || s.outMs == null) {
+      lines.push({ shift: s, job: '— incomplete punch —', hours: null, flag: s.flags[0] });
+      continue;
+    }
+    const key = techKeyById(s.tech_id);
+    const mine = blocks.filter(b => b.techKey === key && b.endMs > s.inMs && b.startMs < s.outMs)
+      .sort((a, b) => a.startMs - b.startMs);
+    const grossMs = s.outMs - s.inMs, ratio = grossMs > 0 ? (s.net * 3.6e6) / grossMs : 0;
+    // merge overlap per job, avoid double counting if tech blocks overlap each other
+    let cursor = s.inMs; const perJob = new Map(); let matched = 0;
+    for (const b of mine) {
+      const a = Math.max(cursor, b.startMs, s.inMs), z = Math.min(b.endMs, s.outMs);
+      if (z > a) { perJob.set(b.job, (perJob.get(b.job) || 0) + (z - a)); matched += z - a; cursor = z; }
+    }
+    if (!mine.length) {
+      lines.push({ shift: s, job: '— no tech job found —', hours: s.net, flag: 'Tech has no When I Work time' });
+      continue;
+    }
+    for (const [job, ms] of perJob) lines.push({ shift: s, job, hours: ms * ratio / 3.6e6, flag: null });
+    const un = grossMs - matched;
+    if (un > 60000) lines.push({ shift: s, job: '— outside tech jobs —', hours: un * ratio / 3.6e6, flag: 'Unallocated' });
+  }
+  return lines;
+}
+
+if (typeof module !== 'undefined') module.exports = { buildShifts, techSummary, readCSV, toCSV, caymanMs, guessColumns, wiwBlocks, matchJobs, norm };
