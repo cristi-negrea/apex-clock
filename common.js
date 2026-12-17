@@ -25,9 +25,25 @@ const ERRORS = {
   same_job: 'You are already on that job.',
   end_before_start: 'The end time is before the start time.',
   nobody_on_shift: 'Pick a tech or at least one sub for the shift.',
+  zoho_not_setup: 'Zoho is not set up yet (missing Zoho client ID/secret on the server).',
+  zoho_not_connected: 'Connect Zoho first, under Settings.',
+  zoho_grant_failed: 'Zoho did not accept that code. It expires after a few minutes. Generate a new one and try again.',
+  zoho_token_failed: 'Zoho refused the saved connection. Connect Zoho again under Settings.',
+  zoho_api_failed: 'Zoho returned an error while reading sales orders.',
   tech_already_open: 'That tech already has an open job. Close it first.'
 };
 
+const jobLabel = (name, so) => name ? (so && !String(name).startsWith(so) ? `${name} (${so})` : name) : '?';
+async function fn(name, args = {}) {
+  let res;
+  try {
+    res = await fetch(`${SB_URL}/functions/v1/${name}`, { method: 'POST', headers: { 'apikey': SB_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(args) });
+  } catch (e) { throw new Error('No connection. Check your signal and try again.'); }
+  const body = await res.json().catch(() => null);
+  if (body && body.error) { const err = new Error((ERRORS[body.error] || body.error) + (body.detail ? ` (${body.detail})` : '')); err.code = body.error; throw err; }
+  if (!res.ok) throw new Error('Something went wrong. Try again.');
+  return body;
+}
 async function rpc(fn, args = {}) {
   let res;
   try {

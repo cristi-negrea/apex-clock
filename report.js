@@ -194,7 +194,7 @@ function techEntries(entries, nowMs = Date.now()) {
 // Blocks for matchJobs() from app tech time. techKey is the tech id as text.
 function appBlocks(entries, nowMs = Date.now()) {
   return entries.map(e => ({ techKey: String(e.tech_id), startMs: new Date(e.start_at).getTime(),
-    endMs: e.end_at ? new Date(e.end_at).getTime() : nowMs, job: e.job || '(no job name)' }));
+    endMs: e.end_at ? new Date(e.end_at).getTime() : nowMs, job: e.job ? jobLabel(e.job, e.job_so) : '(no job name)' }));
 }
 
 if (typeof module !== 'undefined') module.exports = { buildShifts, techSummary, readCSV, toCSV, caymanMs, guessColumns, wiwBlocks, matchJobs, norm, techEntries, appBlocks };

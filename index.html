@@ -298,10 +298,10 @@ function renderClock() {
     }
   } else {
     const open = ME.entries.find(e => !e.end_at);
-    const jobsHtml = excl => ME.jobs.filter(j => j.id !== excl).map(j => `<button class="item" data-job="${j.id}"><span>${esc(j.name)}</span></button>`).join('') || '<p class="muted">No jobs in the list yet. Type the job name below.</p>';
+    const jobsHtml = excl => ME.jobs.filter(j => j.id !== excl).map(j => `<button class="item" data-job="${j.id}"><span>${esc(j.name)}${j.zoho_number || j.description ? `<br><small>${esc([j.zoho_number, j.description].filter(Boolean).join(' · '))}</small>` : ''}</span></button>`).join('') || '<p class="muted">No jobs in the list yet. Type the job name below.</p>';
     if (open) {
       const dayStart = ME.entries.filter(e => caymanDay(e.start_at) === caymanDay(open.start_at))[0];
-      $('tech-status').innerHTML = `On <b>${esc(open.job)}</b><br>since <b>${fmtTime(open.start_at)}</b> <span class="muted">(${fmtDur(Date.now() - new Date(open.start_at))})</span>` +
+      $('tech-status').innerHTML = `On <b>${esc(open.job)}</b>${open.job_so ? ` <span class="muted">${esc(open.job_so)}</span>` : ''}<br>since <b>${fmtTime(open.start_at)}</b> <span class="muted">(${fmtDur(Date.now() - new Date(open.start_at))})</span>` +
         (dayStart && dayStart.id !== open.id ? `<br><span class="muted">Day started ${fmtTime(dayStart.start_at)}</span>` : '');
       $('crew').innerHTML = `<b>Your crew right now</b>` + (ME.crew.length
         ? ME.crew.map(c => `<div class="row"><span>${esc(c.name)}</span><span class="r muted">in since ${fmtTime(c.since)}</span></div>`).join('')
@@ -396,7 +396,7 @@ function renderHours() {
     rows = techEntries(ME.entries).filter(e => e.day >= from && e.day <= to).map(e => ({
       day: e.day, hours: e.net,
       main: `${fmtTime(e.startMs)} – ${e.endMs ? fmtTime(e.endMs) : 'now'}`,
-      detail: `${esc(e.job || '?')}${e.breakMin ? ` · break ${e.breakMin}m` : ''}`,
+      detail: `${esc(e.job || '?')}${e.job_so ? ' · ' + esc(e.job_so) : ''}${e.breakMin ? ` · break ${e.breakMin}m` : ''}`,
       flag: e.flags.filter(f => f !== 'Edited')[0]
     }));
   }

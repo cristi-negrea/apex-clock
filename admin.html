@@ -172,8 +172,14 @@
       <div class="card"><div class="bar" style="justify-content:space-between"><h2>Sub-workers</h2><button class="btn pri" data-new="sub">+ Add sub</button></div><div id="subs-table"></div></div>
       <div class="card"><div class="bar" style="justify-content:space-between"><h2>Techs</h2><button class="btn pri" data-new="tech">+ Add tech</button></div><div id="techs-table"></div>
         <p class="muted">A tech without a PIN chooses one the first time he signs in. Clear a PIN here if he forgets it.</p></div>
-      <div class="card"><div class="bar" style="justify-content:space-between"><h2>Jobs</h2><button class="btn pri" id="btn-new-job">+ Add job</button></div><div id="jobs-table"></div>
-        <p class="muted">Techs pick from this list when they start a job, or type a new name, which is added here.</p></div>
+      </div>
+    <div class="card" style="margin-top:16px"><div class="bar" style="justify-content:space-between"><h2>Jobs</h2>
+        <span><button class="btn" id="btn-zoho-sync">Get jobs from Zoho</button> <button class="btn pri" id="btn-new-job">+ Add job</button></span></div>
+      <p class="muted" id="zoho-status"></p>
+      <p class="muted">Techs pick from this list when they start a job, or type a new name, which is added here. "Get jobs from Zoho" adds every open sales order and hides jobs whose sales order is no longer open.
+        Click <b>Edit</b> to give a job the name the crew knows it by (e.g. "Will's house"). Getting jobs from Zoho never changes the name you give it.</p>
+      <div class="bar"><label>Search<input type="text" id="jobs-q" placeholder="Name, SO number, customer…"></label><label><span>&nbsp;</span><span><input type="checkbox" id="jobs-hidden"> Show hidden jobs</span></label></div>
+      <div id="jobs-table"></div>
     </div>
   </section>
 
@@ -184,6 +190,17 @@
       <label style="display:flex;gap:8px;align-items:center;color:inherit;font-size:14px"><input type="checkbox" id="s-gps"> Record phone location (GPS) with each punch</label>
       <label>New admin code (6+ digits, leave empty to keep)<input type="password" id="s-code" inputmode="numeric"></label>
       <div class="row"><button class="btn pri" id="btn-settings">Save settings</button></div>
+      <h2 style="margin-top:14px">Zoho Books</h2>
+      <p class="muted" id="zoho-conn"></p>
+      <details><summary style="cursor:pointer">How to connect Zoho</summary>
+        <ol class="muted" style="padding-left:18px">
+          <li>Open <a href="https://api-console.zoho.com" target="_blank">api-console.zoho.com</a> signed in as a Zoho user with access to Apex Group Ltd's books, and open the <b>Self Client</b>.</li>
+          <li>Under <b>Generate Code</b>, scope: <code>ZohoBooks.salesorders.READ</code>, time: 10 minutes, any description. Click Create and pick the Apex Group Ltd portal.</li>
+          <li>Copy the code, paste it below and click <b>Connect Zoho</b> within 10 minutes.</li>
+        </ol>
+      </details>
+      <label>Zoho code<input type="text" id="s-zoho-grant" placeholder="1000.xxxx…"></label>
+      <div class="row"><button class="btn" id="btn-zoho-connect">Connect Zoho</button></div>
       <p class="muted">Staff page (subs and techs): <a id="punch-link" target="_blank"></a></p>
     </div>
   </section>
@@ -233,7 +250,9 @@
 
 <dialog id="dlg-job"><form class="form" method="dialog">
   <h2 id="dj-title">Job</h2>
-  <label>Job name<input type="text" id="dj-name" maxlength="120"></label>
+  <label>Name for techs (what the crew calls it)<input type="text" id="dj-name" maxlength="160"></label>
+  <label>Description (optional, e.g. address)<input type="text" id="dj-desc" maxlength="200"></label>
+  <p class="muted hidden" id="dj-zoho" style="margin:0"></p>
   <label style="display:flex;gap:8px;align-items:center;color:inherit;font-size:14px"><input type="checkbox" id="dj-active"> Active (techs can pick it)</label>
   <div class="row"><button class="btn" value="cancel">Cancel</button><button class="btn pri" type="button" id="dj-save">Save</button></div>
 </form></dialog>
@@ -400,8 +419,7 @@ $('btn-run').onclick = async () => {
 function renderPeople() {
   $('subs-table').innerHTML = `<table><tr><th>Name</th><th>PIN</th><th>Status</th><th></th></tr>` + D.subs.map(s =>
     `<tr><td>${esc(s.name)}</td><td>${s.has_pin ? 'Set' : '<span class="muted">none</span>'}</td><td>${s.active ? 'Active' : '<span class="muted">Hidden</span>'}</td><td><button class="btn sm" data-person="sub" data-id="${s.id}">Edit</button></td></tr>`).join('') + '</table>';
-  $('jobs-table').innerHTML = D.jobs.length ? `<table><tr><th>Job</th><th>Status</th><th></th></tr>` + D.jobs.map(j =>
-    `<tr><td>${esc(j.name)}</td><td>${j.active ? 'Active' : '<span class="muted">Hidden</span>'}</td><td><button class="btn sm" data-jobedit="${j.id}">Edit</button></td></tr>`).join('') + '</table>' : '<p class="muted">No jobs yet.</p>';
+  renderJobs();
   $('techs-table').innerHTML = `<table><tr><th>Name</th><th>PIN</th><th>Status</th><th></th></tr>` + D.techs.map(t =>
     `<tr><td>${esc(t.name)}</td><td>${t.has_pin ? 'Set' : '<span class="muted">not yet</span>'}</td><td>${t.active ? 'Active' : '<span class="muted">Hidden</span>'}</td><td><button class="btn sm" data-person="tech" data-id="${t.id}">Edit</button></td></tr>`).join('') + '</table>';
 }
@@ -491,7 +509,7 @@ function renderTechTime() {
   if (!TT.length) { $('tt-table').innerHTML = '<p class="muted">No tech time for these dates.</p>'; return; }
   let tot = 0;
   $('tt-table').innerHTML = `<table><tr><th>Date</th><th>Tech</th><th>Job</th><th>Start</th><th>End</th><th class="num">Break</th><th class="num">Hours</th><th>Problems</th><th>GPS</th><th>Note</th></tr>` +
-    TT.map(e => { tot += e.endMs ? e.net : 0; return `<tr><td>${fmtDate(e.startMs)}</td><td>${esc(techName(e.tech_id))}</td><td>${esc(e.job)}</td>
+    TT.map(e => { tot += e.endMs ? e.net : 0; return `<tr><td>${fmtDate(e.startMs)}</td><td>${esc(techName(e.tech_id))}</td><td>${esc(jobLabel(e.job, e.job_so))}</td>
       <td><a href="#" data-ttedit="${e.id}">${fmtTime(e.startMs)}</a></td><td>${e.endMs ? `<a href="#" data-ttedit="${e.id}">${fmtTime(e.endMs)}</a>` : `<a href="#" data-ttedit="${e.id}" class="muted">—</a>`}</td>
       <td class="num">${e.breakMin ? e.breakMin + 'm' : ''}</td><td class="num">${fmtHours(e.net)}</td><td>${flagsHtml(e.flags)}</td>
       <td>${mapLink(e)} ${e.end_lat ? mapLink({ lat: e.end_lat, lng: e.end_lng }) : ''}</td><td class="wrap">${esc(e.note)}</td></tr>`; }).join('') +
@@ -499,7 +517,7 @@ function renderTechTime() {
     <p class="muted">Click a time to correct it.</p>`;
 }
 $('btn-csv-tt').onclick = () => download(`tech-time_${$('f-from').value}_${$('f-to').value}.csv`,
-  [['Date', 'Tech', 'Job', 'Start', 'End', 'Break min', 'Hours', 'Problems', 'Note']].concat(TT.map(e => [e.day, techName(e.tech_id), e.job, fmtTime(e.startMs), e.endMs ? fmtTime(e.endMs) : '', e.breakMin, fmtHours(e.net), e.flags.join('; '), e.note || ''])));
+  [['Date', 'Tech', 'Job', 'Start', 'End', 'Break min', 'Hours', 'Problems', 'Note']].concat(TT.map(e => [e.day, techName(e.tech_id), jobLabel(e.job, e.job_so), fmtTime(e.startMs), e.endMs ? fmtTime(e.endMs) : '', e.breakMin, fmtHours(e.net), e.flags.join('; '), e.note || ''])));
 const hm = ms => new Date(ms).toLocaleTimeString('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit' });
 function openTT(e) {
   if (!D.jobs.length) { toast('Add a job first (People tab).'); return; }
@@ -528,15 +546,38 @@ $('dt-save').onclick = () => saveTT(false); $('dt-del').onclick = () => saveTT(t
 $('btn-add-tt').onclick = () => openTT(null);
 
 // ---------- jobs ----------
+function renderJobs() {
+  const q = norm($('jobs-q').value), showHidden = $('jobs-hidden').checked;
+  const list = D.jobs.filter(j => (showHidden || j.active) && (!q || norm([j.name, j.zoho_name, j.description].join(' ')).includes(q)));
+  $('jobs-table').innerHTML = list.length ? `<table><tr><th>Name for techs</th><th>Zoho sales order</th><th>Description</th><th>Status</th><th></th></tr>` + list.map(j =>
+    `<tr><td>${esc(j.name)}</td><td class="wrap">${j.zoho_name ? esc(j.zoho_name) : '<span class="muted">not from Zoho</span>'}</td><td class="wrap">${esc(j.description)}</td><td>${j.active ? 'Active' : '<span class="muted">Hidden</span>'}</td><td><button class="btn sm" data-jobedit="${j.id}">Edit</button></td></tr>`).join('') + '</table>'
+    : `<p class="muted">${D.jobs.length ? 'No jobs match.' : 'No jobs yet.'}</p>`;
+  $('zoho-status').textContent = D.zoho_synced_at ? `Last fetched from Zoho: ${fmtDate(D.zoho_synced_at)} ${fmtTime(D.zoho_synced_at)}.` : (D.zoho_connected ? 'Zoho is connected. Click "Get jobs from Zoho".' : 'Zoho is not connected yet (see Settings).');
+  $('zoho-conn').textContent = D.zoho_connected ? 'Connected. Jobs come from open sales orders in Apex Group Ltd.' : 'Not connected yet.';
+}
+$('jobs-q').oninput = renderJobs; $('jobs-hidden').onchange = renderJobs;
+$('btn-zoho-sync').onclick = async () => {
+  const b = $('btn-zoho-sync'); b.disabled = true; b.textContent = 'Getting jobs…';
+  try { const r = await fn('zoho-jobs', { code: CODE, action: 'sync' }); toast(`${r.open} open sales orders: ${r.added} new, ${r.updated} updated, ${r.hidden} hidden`); await refresh(); }
+  catch (e) { toast(e.message); }
+  b.disabled = false; b.textContent = 'Get jobs from Zoho';
+};
+$('btn-zoho-connect').onclick = async () => {
+  const g = $('s-zoho-grant').value.trim(); if (!g) { toast('Paste the Zoho code first.'); return; }
+  try { await fn('zoho-jobs', { code: CODE, action: 'connect', grant: g }); } catch (e) { toast(e.message); return; }
+  $('s-zoho-grant').value = ''; toast('Zoho connected. Now click "Get jobs from Zoho" in People.'); refresh();
+};
 function openJob(j) {
   editingJob = j ? j.id : null;
   $('dj-title').textContent = j ? 'Edit job' : 'Add job';
   $('dj-name').value = j ? j.name : ''; $('dj-active').checked = j ? j.active : true;
+  $('dj-desc').value = (j && j.description) || '';
+  $('dj-zoho').classList.toggle('hidden', !(j && j.zoho_name)); $('dj-zoho').textContent = j && j.zoho_name ? `Zoho: ${j.zoho_name}` : '';
   $('dlg-job').showModal();
 }
 $('btn-new-job').onclick = () => openJob(null);
 $('dj-save').onclick = async () => {
-  try { await rpc('clock_admin_save_job', { p_code: CODE, p_id: editingJob, p_name: $('dj-name').value, p_active: $('dj-active').checked }); }
+  try { await rpc('clock_admin_save_job', { p_code: CODE, p_id: editingJob, p_name: $('dj-name').value, p_active: $('dj-active').checked, p_description: $('dj-desc').value }); }
   catch (e) { toast(e.message); return; }
   $('dlg-job').close(); toast('Saved'); refresh();
 };
@@ -546,7 +587,7 @@ $('btn-run-app').onclick = () => {
   const lines = matchJobs(SHIFTS, appBlocks(D.tech_time), id => String(id));
   const subByJob = new Map(), techByJob = new Map();
   lines.forEach(l => { if (l.hours != null) subByJob.set(l.job, (subByJob.get(l.job) || 0) + l.hours); });
-  TT.forEach(e => { if (e.net != null) techByJob.set(e.job, (techByJob.get(e.job) || 0) + e.net); });
+  TT.forEach(e => { const k = jobLabel(e.job, e.job_so); if (e.net != null) techByJob.set(k, (techByJob.get(k) || 0) + e.net); });
   const jobs = [...new Set([...subByJob.keys(), ...techByJob.keys()])].sort();
   const from = $('f-from').value, to = $('f-to').value;
   $('match-out').innerHTML = `
@@ -562,7 +603,7 @@ $('btn-run-app').onclick = () => {
         <td class="num">${fmtHours(l.hours)}</td><td>${l.flag ? flagsHtml([l.flag]) : ''}</td></tr>`).join('')}</table></div>`;
   $('btn-csv-jobs').onclick = () => download(`hours-by-job_${from}_${to}.csv`,
     [['Date', 'Person', 'Type', 'Tech', 'Job', 'Hours', 'Check']]
-      .concat(TT.map(e => [e.day, techName(e.tech_id), 'Tech', techName(e.tech_id), e.job, fmtHours(e.net), e.flags.join('; ')]))
+      .concat(TT.map(e => [e.day, techName(e.tech_id), 'Tech', techName(e.tech_id), jobLabel(e.job, e.job_so), fmtHours(e.net), e.flags.join('; ')]))
       .concat(lines.map(l => [l.shift.day, subName(l.shift.sub_id), 'Sub', techName(l.shift.tech_id), l.job, fmtHours(l.hours), l.flag || ''])));
 };
 
