@@ -68,6 +68,13 @@
   .sh .acts { display:none; position:absolute; top:2px; right:2px; gap:2px; }
   .sh:hover .acts { display:flex; }
   .sh .acts button { border:0; background:rgba(0,0,0,.28); color:#fff; border-radius:4px; font-size:11px; padding:1px 5px; cursor:pointer; }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:8px; }
+  .tile { --c:#5b8c1a; display:flex; border-radius:8px; overflow:hidden; background:var(--c); color:#fff; }
+  .tile .tmain { flex:1; text-align:left; background:none; border:0; color:inherit; padding:12px; font-size:15px; cursor:pointer; line-height:1.4; }
+  .tile .tmain:hover { background:rgba(255,255,255,.12); }
+  .tile.sel { outline:3px solid #17212b; outline-offset:2px; }
+  .tiles .tile .tmain { padding:8px 10px; font-size:13px; }
+  .tile .tedit { width:44px; border:0; background:rgba(0,0,0,.18); color:#fff; font-size:16px; cursor:pointer; }
   .sg td .plus { display:none; position:absolute; bottom:2px; right:4px; color:var(--blue); font-weight:700; }
   .sg td:hover .plus { display:block; }
   th.today, td.today { background:#fffbea; }
@@ -299,6 +306,9 @@
 <dialog id="dlg-shift"><form class="form" method="dialog">
   <h2 id="ds-title">Add shift</h2>
   <p class="muted hidden" id="ds-state" style="margin:0"></p>
+  <div id="ds-tpl-wrap"><label>Pick a shift template (fills in the times, you can still change anything below)</label>
+    <div id="ds-tiles" class="tiles"></div>
+    <button class="btn sm" type="button" id="ds-newtpl" style="margin-top:6px">+ New template</button></div>
   <div style="display:flex;gap:8px"><label style="flex:1">Date<input type="date" id="ds-date"></label><label style="flex:1">Start<input type="time" id="ds-start"></label><label style="flex:1">End<input type="time" id="ds-end"></label></div>
   <div style="display:flex;gap:8px"><label style="flex:1">Unpaid break<select id="ds-break"><option value="0">None</option><option value="15">15 min</option><option value="30">30 min</option><option value="45">45 min</option><option value="60">60 min</option></select></label>
     <label style="flex:1">Colour<select id="ds-color"></select></label></div>
@@ -307,8 +317,19 @@
   <label>Sub-workers going with him</label>
   <div id="ds-subs" style="display:grid;grid-template-columns:1fr 1fr;gap:4px 10px;max-height:180px;overflow:auto;font-size:14px"></div>
   <label>Work to do / notes (the tech and sub-workers see this when they clock in)<textarea id="ds-note" maxlength="1000" rows="3" placeholder="e.g. Caulking on 4 windows, install entry door"></textarea></label>
+  <label id="ds-astpl-wrap" style="display:flex;gap:6px;align-items:center;color:inherit;font-size:14px"><input type="checkbox" id="ds-astpl"> Also save these times as a shift template</label>
   <div id="ds-repeat-wrap"><label>Also add the same shift on</label><div id="ds-repeat" style="display:flex;gap:10px;flex-wrap:wrap;font-size:14px"></div></div>
   <div class="row"><button class="btn dan" type="button" id="ds-del">Delete</button><button class="btn" type="button" id="ds-dup">Duplicate</button><span style="flex:1"></span><button class="btn" value="cancel">Cancel</button><button class="btn pri" type="button" id="ds-save">Save</button></div>
+</form></dialog>
+
+<dialog id="dlg-tpl"><form class="form" method="dialog">
+  <h2 id="tp-title">Shift template</h2>
+  <div style="display:flex;gap:8px"><label style="flex:1">Start<input type="time" id="tp-start"></label><label style="flex:1">End<input type="time" id="tp-end"></label></div>
+  <div style="display:flex;gap:8px"><label style="flex:1">Unpaid break<select id="tp-break"><option value="0">None</option><option value="15">15 min</option><option value="30">30 min</option><option value="45">45 min</option><option value="60">60 min</option></select></label>
+    <label style="flex:1">Colour<select id="tp-color"></select></label></div>
+  <label>Job (optional, can be changed when you use it)<select id="tp-job"></select></label>
+  <label>Work to do / notes (optional)<textarea id="tp-note" rows="2" maxlength="1000"></textarea></label>
+  <div class="row"><button class="btn dan" type="button" id="tp-del">Delete</button><span style="flex:1"></span><button class="btn" value="cancel">Cancel</button><button class="btn pri" type="button" id="tp-save">Save template</button></div>
 </form></dialog>
 
 <dialog id="dlg-job"><form class="form" method="dialog">
@@ -752,6 +773,8 @@ function openShift(s, preset) {
   const sel = new Set(s ? s.sub_ids : (p.sub ? [p.sub] : []));
   $('ds-subs').innerHTML = D.subs.filter(x => x.active || sel.has(x.id)).map(x => `<label style="display:flex;gap:6px;align-items:center;color:inherit"><input type="checkbox" value="${x.id}" ${sel.has(x.id) ? 'checked' : ''}>${esc(x.name)}</label>`).join('');
   $('ds-repeat').innerHTML = SCHED.days.map(d => `<label style="display:flex;gap:4px;align-items:center;color:inherit"><input type="checkbox" value="${d}">${fmtDate(d + 'T17:00:00Z').split(',')[0]}</label>`).join('');
+  $('ds-astpl').checked = false; $('ds-astpl-wrap').classList.toggle('hidden', !!s); $('ds-tpl-wrap').classList.toggle('hidden', !!s);
+  if (!s) { renderTiles(); loadTemplates(); }
   $('dlg-shift').showModal();
 }
 const shiftArgs = s => ({ p_code: CODE, p_id: s.id, p_tech: s.tech_id || null, p_job: s.job_id || null, p_start: s.starts_at, p_end: s.ends_at,
@@ -769,6 +792,8 @@ async function saveShift(del, dup) {
         p_break: Number($('ds-break').value), p_color: $('ds-color').value });
       if (del) break;
     }
+    if (!del && !editingShift && $('ds-astpl').checked) { await rpc('clock_admin_save_template', { p_code: CODE, p_id: null, p_start: st, p_end: en, p_break: Number($('ds-break').value),
+      p_color: $('ds-color').value, p_job: $('ds-job').value ? Number($('ds-job').value) : null, p_note: $('ds-note').value, p_delete: false }); loadTemplates(); }
   } catch (e) { toast(e.message); return; }
   $('dlg-shift').close(); toast(del ? 'Deleted' : dup ? 'Duplicated as a draft' : dates.length > 1 ? `Saved ${dates.length} shifts` : 'Saved'); loadSched();
 }
@@ -835,6 +860,45 @@ $('btn-copy-week').onclick = async () => {
   } catch (e) { toast(e.message); }
   toast(`Copied ${prev.length} shift(s) as drafts`); loadSched();
 };
+
+// ---------- shift templates (pick one when adding a shift) ----------
+let TPL = [], editingTpl = null;
+const hhmm = t => { const [h, m] = t.split(':').map(Number); return `${h % 12 || 12}${m ? ':' + String(m).padStart(2, '0') : ''}${h < 12 ? 'a' : 'p'}`; };
+async function loadTemplates() { try { TPL = await rpc('clock_admin_templates', { p_code: CODE }); } catch (e) { TPL = []; } renderTiles(); }
+function jobSelectHtml(first) { return $('ds-job').innerHTML.replace('— none —', first); }
+function renderTiles() {
+  $('ds-tiles').innerHTML = TPL.map(t => `<div class="tile" style="--c:${t.color || (t.job_id ? AUTO[t.job_id % AUTO.length] : '#5b8c1a')}">
+      <button type="button" class="tmain" data-tpluse="${t.id}"><b>${hhmm(t.start)} – ${hhmm(t.end)}</b>${t.break_min ? ` <small>${t.break_min}m break</small>` : ''}${t.job ? `<br><small>${esc(t.job)}</small>` : ''}${t.note ? `<br><small>📝 ${esc(t.note.split('\n')[0].slice(0, 40))}</small>` : ''}</button>
+      <button type="button" class="tedit" data-tpledit="${t.id}" title="Edit template">✎</button></div>`).join('')
+    || '<p class="muted" style="margin:0">No templates yet. Click "+ New template", or tick "Also save as a shift template" below.</p>';
+}
+$('ds-tiles').addEventListener('click', e => {
+  const ed = e.target.closest('[data-tpledit]'); if (ed) { openTpl(TPL.find(t => t.id == ed.dataset.tpledit)); return; }
+  const u = e.target.closest('[data-tpluse]'); if (!u) return;
+  const t = TPL.find(x => x.id == u.dataset.tpluse);
+  $('ds-start').value = t.start; $('ds-end').value = t.end; $('ds-break').value = String(t.break_min || 0); $('ds-color').value = t.color || '';
+  if (t.job_id && !$('ds-job').value) $('ds-job').value = String(t.job_id);
+  if (t.note && !$('ds-note').value.trim()) $('ds-note').value = t.note;
+  $('ds-tiles').querySelectorAll('.tile').forEach(x => x.classList.toggle('sel', x.contains(u)));
+});
+$('ds-newtpl').onclick = () => openTpl(null);
+function openTpl(t) {
+  editingTpl = t ? t.id : null; $('tp-title').textContent = t ? 'Edit shift template' : 'New shift template';
+  $('tp-del').classList.toggle('hidden', !t);
+  $('tp-start').value = t ? t.start : '07:00'; $('tp-end').value = t ? t.end : '16:00'; $('tp-break').value = String(t ? t.break_min : 0);
+  $('tp-color').innerHTML = COLORS.map(([v, n]) => `<option value="${v}">${n}</option>`).join(''); $('tp-color').value = t ? (t.color || '') : '';
+  $('tp-job').innerHTML = jobSelectHtml('— no job —'); $('tp-job').value = t && t.job_id ? String(t.job_id) : '';
+  $('tp-note').value = t ? (t.note || '') : '';
+  $('dlg-tpl').showModal();
+}
+async function saveTpl(del) {
+  if (del && !confirm('Delete this template? Shifts already made from it stay.')) return;
+  try { await rpc('clock_admin_save_template', { p_code: CODE, p_id: editingTpl, p_start: $('tp-start').value, p_end: $('tp-end').value, p_break: Number($('tp-break').value),
+    p_color: $('tp-color').value, p_job: $('tp-job').value ? Number($('tp-job').value) : null, p_note: $('tp-note').value, p_delete: !!del }); }
+  catch (e) { toast(e.message); return; }
+  $('dlg-tpl').close(); await loadTemplates(); toast(del ? 'Template deleted' : 'Template saved');
+}
+$('tp-save').onclick = () => saveTpl(false); $('tp-del').onclick = () => saveTpl(true);
 
 // ---------- active tick boxes ----------
 document.addEventListener('change', async e => {
