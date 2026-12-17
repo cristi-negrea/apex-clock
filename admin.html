@@ -53,29 +53,41 @@
   .form .row { display:flex; gap:8px; justify-content:flex-end; margin-top:6px; }
   .toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:#17212b; color:#fff; padding:10px 16px; border-radius:10px; display:none; z-index:9; }
   .map { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:10px; margin:10px 0; }
-  .sg td { vertical-align:top; min-width:118px; white-space:normal; cursor:pointer; position:relative; }
-  .sg td.name { min-width:160px; cursor:default; font-weight:600; }
-  .sg td.name small { display:block; font-weight:400; color:var(--muted); font-size:12px; }
-  .sg td.name small.over { color:#c0392b; font-weight:600; }
+  .sbar { display:flex; flex-wrap:wrap; gap:10px 16px; align-items:center; margin-bottom:8px; }
+  .sgrp { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .seg2 { display:flex; } .seg2 .btn { border-radius:0; margin-left:-1px; } .seg2 .btn:first-child { border-radius:8px 0 0 8px; } .seg2 .btn:last-child { border-radius:0 8px 8px 0; }
+  .slabel { font-size:17px; padding:0 4px; }
+  #sched-q { width:190px; } .chk { display:flex; gap:6px; align-items:center; font-size:14px; color:var(--muted); white-space:nowrap; }
+  #btn-publish.pub { background:var(--green); border-color:var(--green); color:#fff; font-weight:600; }
+  #btn-publish:disabled { color:var(--muted); background:#f7f9fb; cursor:default; }
+  .shint { font-size:12px; margin:0 0 10px; }
+  .sgcard { padding:0; }
+  .sg { table-layout:fixed; width:100%; border-collapse:separate; border-spacing:0; min-width:980px; }
+  .sg th { position:sticky; top:0; z-index:2; background:#f7f9fb; padding:10px 8px; text-align:left; border-bottom:1px solid var(--line); border-left:1px solid var(--line); }
+  .sg th:first-child { width:200px; border-left:0; }
+  .sg th .dn { display:block; font-size:11px; letter-spacing:.06em; color:var(--muted); text-transform:uppercase; }
+  .sg th .dd { font-size:20px; font-weight:700; color:#17212b; }
+  .sg th.today .dd { color:#fff; background:var(--blue); border-radius:50%; display:inline-block; width:32px; height:32px; line-height:32px; text-align:center; }
+  .sg td { vertical-align:top; white-space:normal; cursor:pointer; position:relative; padding:6px; height:58px; border-left:1px solid var(--line); border-bottom:1px solid var(--line); overflow:hidden; }
+  .sg td.name { cursor:default; border-left:0; padding:8px 10px; }
+  .sg .pn { display:flex; gap:10px; align-items:center; }
+  .sg .av { flex:none; width:34px; height:34px; border-radius:50%; background:#dfe7f0; color:#35506b; font-weight:700; font-size:13px; display:flex; align-items:center; justify-content:center; }
+  .sg .pn b { display:block; font-size:14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .sg .hrs { font-size:12px; color:var(--muted); } .sg .hrs.over { color:#c0392b; font-weight:700; }
   .sg td:hover:not(.name) { background:#f7fafd; }
-  .sg td.drop { background:#dff0ff !important; outline:2px dashed var(--blue); }
-  .sg tr.grp td { background:#fafbfd; font-size:12px; color:var(--muted); font-weight:600; cursor:default; }
-  .sg tr.open td { background:#f0fbf2; }
-  .sg tr.tot td { background:#fafbfd; font-size:12px; color:var(--muted); cursor:default; text-align:center; }
-  .sh { --c:#2e86c1; background:var(--c); color:#fff; border-radius:6px; padding:4px 6px; margin-bottom:4px; font-size:12px; line-height:1.35; cursor:grab; position:relative; }
-  .sh small { opacity:.9; }
+  .sg td.drop { background:#dff0ff !important; outline:2px dashed var(--blue); outline-offset:-2px; }
+  .sg tr.grp td { background:#f7f9fb; font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); font-weight:700; cursor:default; height:auto; padding:6px 10px; }
+  .sg tr.open td { background:#f0fbf2; } .sg tr.open .av { background:#cdeed6; color:#1f7a3d; }
+  .sg tr.tot td { background:#f7f9fb; font-size:12px; color:var(--muted); cursor:default; height:auto; text-align:center; }
+  .sg tr.tot td.name { text-align:left; }
+  .sh { --c:#2e86c1; background:var(--c); color:#fff; border-radius:6px; padding:5px 7px; margin-bottom:4px; font-size:12px; line-height:1.3; cursor:grab; position:relative; box-shadow:0 1px 2px rgba(0,0,0,.12); }
+  .sh b { font-size:13px; }
+  .sh .l { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; opacity:.95; }
   .sh.draft { background:repeating-linear-gradient(135deg, var(--c) 0 8px, color-mix(in srgb, var(--c) 78%, #fff) 8px 16px); outline:1px dashed rgba(0,0,0,.35); }
-  .sh .acts { display:none; position:absolute; top:2px; right:2px; gap:2px; }
+  .sh .acts { display:none; position:absolute; top:3px; right:3px; gap:2px; }
   .sh:hover .acts { display:flex; }
-  .sh .acts button { border:0; background:rgba(0,0,0,.28); color:#fff; border-radius:4px; font-size:11px; padding:1px 5px; cursor:pointer; }
-  .tiles { display:grid; grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:8px; }
-  .tile { --c:#5b8c1a; display:flex; border-radius:8px; overflow:hidden; background:var(--c); color:#fff; }
-  .tile .tmain { flex:1; text-align:left; background:none; border:0; color:inherit; padding:12px; font-size:15px; cursor:pointer; line-height:1.4; }
-  .tile .tmain:hover { background:rgba(255,255,255,.12); }
-  .tile.sel { outline:3px solid #17212b; outline-offset:2px; }
-  .tiles .tile .tmain { padding:8px 10px; font-size:13px; }
-  .tile .tedit { width:44px; border:0; background:rgba(0,0,0,.18); color:#fff; font-size:16px; cursor:pointer; }
-  .sg td .plus { display:none; position:absolute; bottom:2px; right:4px; color:var(--blue); font-weight:700; }
+  .sh .acts button { border:0; background:rgba(0,0,0,.3); color:#fff; border-radius:4px; font-size:11px; padding:1px 5px; cursor:pointer; }
+  .sg td .plus { display:none; position:absolute; bottom:4px; right:8px; font-size:16px; color:var(--blue); font-weight:700; }
   .sg td:hover .plus { display:block; }
   th.today, td.today { background:#fffbea; }
   @media print { .sh { color:#000; background:#fff !important; border:1px solid #999; } .sh .acts, .sg td .plus { display:none !important; } }
@@ -134,24 +146,26 @@
 
   <!-- SCHEDULE -->
   <section id="t-sched" class="hidden">
-    <div class="bar noprint">
-      <button class="btn" data-sweek="-1" title="Previous week">‹</button>
-      <button class="btn" data-sweek="0">Today</button>
-      <button class="btn" data-sweek="1" title="Next week">›</button>
-      <b id="sched-label" style="padding:8px 6px"></b>
-      <label class="muted" style="display:flex;gap:6px;align-items:center">View by
-        <select id="sched-as"><option value="people">People</option><option value="jobs">Jobs</option></select></label>
-      <input type="search" id="sched-q" placeholder="Filter person or job" style="width:170px">
-      <label class="muted" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="sched-hide"> Hide people with no shifts</label>
-      <span style="flex:1"></span>
-      <button class="btn" id="btn-copy-week">Copy last week</button>
-      <button class="btn" id="btn-sched-csv">Export</button>
-      <button class="btn" onclick="window.print()">Print</button>
-      <button class="btn pri" id="btn-add-shift">+ Add shift</button>
-      <button class="btn" id="btn-publish"></button>
+    <div class="sbar noprint">
+      <div class="sgrp">
+        <div class="seg2"><button class="btn" data-sweek="-1" title="Previous week">‹</button><button class="btn" data-sweek="0">Today</button><button class="btn" data-sweek="1" title="Next week">›</button></div>
+        <b id="sched-label" class="slabel"></b>
+      </div>
+      <div class="sgrp">
+        <select id="sched-as" title="View by"><option value="people">View by people</option><option value="jobs">View by job</option></select>
+        <input type="search" id="sched-q" placeholder="🔍 Filter person or job">
+        <label class="chk"><input type="checkbox" id="sched-hide"> Only scheduled</label>
+      </div>
+      <div class="sgrp" style="margin-left:auto">
+        <button class="btn" id="btn-copy-week" title="Copy last week's shifts into this week as drafts">Copy last week</button>
+        <button class="btn" id="btn-sched-csv">Export</button>
+        <button class="btn" onclick="window.print()">Print</button>
+        <button class="btn pri" id="btn-add-shift">+ Add shift</button>
+        <button class="btn" id="btn-publish"></button>
+      </div>
     </div>
-    <div class="help noprint">Click an empty cell to add a shift there. Click a shift to change it. Drag a shift to another day or person to move it, or hold <b>Alt</b> (Option on a Mac) while you drag to copy it. New shifts are <b>drafts</b> (striped) until you click <b>Publish</b>. Staff only see published shifts.</div>
-    <div class="card" id="sched-grid"></div>
+    <p class="muted noprint shint">Click an empty cell to add a shift · click a shift to edit · drag to move (hold Alt / Option to copy) · striped = draft, staff see it after <b>Publish</b></p>
+    <div class="card sgcard" id="sched-grid"></div>
   </section>
 
   <!-- TECH TIME -->
@@ -719,32 +733,37 @@ function renderSched() {
   $('sched-label').textContent = `${fmtDate(days[0] + 'T17:00:00Z')} – ${fmtDate(days[6] + 'T17:00:00Z')}`;
   const drafts = shifts.filter(s => !s.published).length;
   $('btn-publish').textContent = drafts ? `Publish ${drafts} shift${drafts > 1 ? 's' : ''}` : 'Everything published';
-  $('btn-publish').className = 'btn' + (drafts ? ' pri' : ''); $('btn-publish').disabled = !drafts;
+  $('btn-publish').className = 'btn' + (drafts ? ' pub' : ''); $('btn-publish').disabled = !drafts;
+  if (!drafts) $('btn-publish').textContent = '✓ Everything published';
   const card = (s, ctx) => {
     const who = ctx === 'sub' ? (s.tech ? 'with ' + s.tech : '') : ctx === 'job' ? [s.tech, ...s.subs].filter(Boolean).join(', ') || 'Open shift'
-      : (s.subs.length ? `+${s.subs.length} sub${s.subs.length > 1 ? 's' : ''}` : '');
-    return `<div class="sh ${s.published ? '' : 'draft'}" style="--c:${shiftColor(s)}" draggable="true" data-shiftedit="${s.id}" data-from="${ctx}" title="${esc([s.job, s.note].filter(Boolean).join(' · '))}">
-      <b>${shortTime(s.starts_at)}–${shortTime(s.ends_at)}</b>${s.published ? '' : ' <small>Draft</small>'}
-      ${ctx !== 'job' && s.job ? `<br>${esc(s.job)}` : ''}${who ? `<br><small>${esc(who)}</small>` : ''}${s.break_min ? `<br><small>${s.break_min}m break</small>` : ''}${s.note ? `<br><small>📝 ${esc(s.note.split('\n')[0].slice(0, 40))}</small>` : ''}
+      : (s.subs.length ? `+${s.subs.length} sub${s.subs.length > 1 ? 's' : ''}: ${s.subs.join(', ')}` : '');
+    const jobTxt = s.job ? (D.jobs.find(j => j.id === s.job_id) || {}).name || s.job : '';
+    return `<div class="sh ${s.published ? '' : 'draft'}" style="--c:${shiftColor(s)}" draggable="true" data-shiftedit="${s.id}" data-from="${ctx}" title="${esc([shortTime(s.starts_at) + '–' + shortTime(s.ends_at), s.job, who, s.break_min ? s.break_min + ' min break' : '', s.note].filter(Boolean).join('\n'))}">
+      <b>${shortTime(s.starts_at)}–${shortTime(s.ends_at)}</b>${s.published ? '' : ' <small>· draft</small>'}
+      ${ctx !== 'job' && jobTxt ? `<span class="l">${esc(jobTxt)}</span>` : ''}${who ? `<span class="l">${esc(who)}</span>` : ''}${s.note ? `<span class="l">📝 ${esc(s.note.split('\n')[0])}</span>` : ''}
       <span class="acts"><button type="button" data-dup="${s.id}" title="Duplicate">⧉</button><button type="button" data-del="${s.id}" title="Delete">✕</button></span></div>`;
   };
-  const head = `<tr><th></th>${days.map(d => `<th class="${d === today() ? 'today' : ''}">${fmtDate(d + 'T17:00:00Z')}</th>`).join('')}</tr>`;
+  const initials = n => String(n || '?').split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
+  const nameCell = (title, sub, cls = '', av) => `<td class="name"><div class="pn"><span class="av">${av ?? esc(initials(title))}</span><div style="min-width:0"><b>${esc(title)}</b><span class="hrs ${cls}">${sub}</span></div></div></td>`;
+  const head = `<tr><th class="muted" style="font-size:12px">${asJobs ? 'Job' : 'Person'}</th>${days.map(d => { const t = new Date(d + 'T17:00:00Z');
+    return `<th class="${d === today() ? 'today' : ''}"><span class="dn">${t.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' })}</span><span class="dd">${t.getUTCDate()}</span></th>`; }).join('')}</tr>`;
   const cells = (key, ctx, match) => days.map(d => `<td class="${d === today() ? 'today' : ''}" data-cell="${key}:${d}">${shifts.filter(s => caymanDay(s.starts_at) === d && match(s)).map(s => card(s, ctx)).join('')}<span class="plus">+</span></td>`).join('');
   const personRow = (p, type) => {
     const match = s => type === 'tech' ? s.tech_id === p.id : s.sub_ids.includes(p.id);
     const mine = shifts.filter(match), hrs = mine.reduce((a, s) => a + shiftHours(s), 0);
     if (hide && !mine.length) return '';
     if (q && !lc(p.name).includes(q) && !mine.some(s => lc(s.job).includes(q))) return '';
-    return `<tr><td class="name">${esc(p.name)}<small class="${hrs > 40 ? 'over' : ''}">${hrs.toFixed(1)} / 40 h${hrs > 40 ? ' · overtime' : ''}</small></td>${cells(type + ':' + p.id, type, match)}</tr>`;
+    return `<tr>${nameCell(p.name, `${hrs.toFixed(1)} / 40 h${hrs > 40 ? ' · overtime' : ''}`, hrs > 40 ? 'over' : '')}${cells(type + ':' + p.id, type, match)}</tr>`;
   };
-  const openRow = `<tr class="open"><td class="name">Open shifts<small>no one assigned yet</small></td>${cells('open:0', 'job', isOpenShift)}</tr>`;
+  const openRow = `<tr class="open">${nameCell('Open shifts', 'no one assigned yet', '', '○')}${cells('open:0', 'job', isOpenShift)}</tr>`;
   let body;
   if (asJobs) {
     const ids = [...new Set(shifts.map(s => s.job_id || 0))];
     const jobs = ids.map(id => id ? (D.jobs.find(j => j.id === id) || { id, name: shifts.find(s => s.job_id === id).job }) : { id: 0, name: 'No job' })
       .filter(j => !q || lc(j.name).includes(q)).sort((a, b) => (!a.id - !b.id) || a.name.localeCompare(b.name));
     body = jobs.map(j => { const mine = shifts.filter(s => (s.job_id || 0) === j.id), hrs = mine.reduce((a, s) => a + shiftHours(s) * Math.max(1, (s.tech_id ? 1 : 0) + s.sub_ids.length), 0);
-      return `<tr><td class="name">${esc(j.name)}<small>${j.zoho_number ? esc(j.zoho_number) + ' · ' : ''}${hrs.toFixed(1)} person-h</small></td>${cells('job:' + j.id, 'job', s => (s.job_id || 0) === j.id)}</tr>`; }).join('')
+      return `<tr>${nameCell(j.name, `${j.zoho_number && !j.name.startsWith(j.zoho_number) ? esc(j.zoho_number) + ' · ' : ''}${hrs.toFixed(1)} person-h`, '', '🏠')}${cells('job:' + j.id, 'job', s => (s.job_id || 0) === j.id)}</tr>`; }).join('')
       || `<tr><td colspan="8" class="muted">No shifts this week. Switch to "People" to add some.</td></tr>`;
   } else {
     body = openRow + `<tr class="grp"><td colspan="8">Techs</td></tr>${D.techs.filter(t => t.active).map(t => personRow(t, 'tech')).join('')}
@@ -753,7 +772,7 @@ function renderSched() {
   const dayHrs = d => shifts.filter(s => caymanDay(s.starts_at) === d).reduce((a, s) => a + shiftHours(s) * ((s.tech_id ? 1 : 0) + s.sub_ids.length), 0);
   const total = days.reduce((a, d) => a + dayHrs(d), 0);
   $('sched-grid').innerHTML = `<table class="sg">${head}${body}
-    <tr class="tot"><td class="name" style="text-align:left">Scheduled<small>${total.toFixed(1)} person-hours</small></td>${days.map(d => `<td>${dayHrs(d).toFixed(1)} h<br>${shifts.filter(s => caymanDay(s.starts_at) === d).length} shift(s)</td>`).join('')}</tr></table>`;
+    <tr class="tot"><td class="name"><b>Total</b> · ${total.toFixed(1)} h</td>${days.map(d => { const n = shifts.filter(s => caymanDay(s.starts_at) === d).length; return `<td>${n ? `<b>${dayHrs(d).toFixed(1)} h</b><br>${n} shift${n > 1 ? 's' : ''}` : '—'}</td>`; }).join('')}</tr></table>`;
 }
 ['sched-as', 'sched-hide'].forEach(id => $(id).addEventListener('change', () => SCHED && renderSched()));
 $('sched-q').addEventListener('input', () => SCHED && renderSched());
