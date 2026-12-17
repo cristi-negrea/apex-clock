@@ -55,6 +55,7 @@
   .sh { background:#eaf4fb; border-left:3px solid var(--blue); border-radius:6px; padding:4px 6px; margin-bottom:4px; font-size:12px; line-height:1.35; }
   .sh.sub { background:#f1f8f3; border-left-color:var(--green); }
   th.today, td.today { background:#fffbea; }
+  @media print { header, .noprint, .toast { display:none !important; } body { background:#fff; } .card { border:0; padding:0; } main { padding:0; } }
   .help { background:#eaf4fb; border:1px solid #cbe3f3; border-radius:10px; padding:10px 12px; margin-bottom:12px; }
 </style>
 </head>
@@ -77,6 +78,7 @@
     <button data-tab="techtime">Tech time</button>
     <button data-tab="bytech">By tech</button>
     <button data-tab="match">Job hours</button>
+    <button data-tab="reports">Reports</button>
     <button data-tab="people">People</button>
     <button data-tab="settings">Settings</button>
   </nav>
@@ -164,6 +166,26 @@
     </div>
     </details>
     <div id="match-out"></div>
+  </section>
+
+  <!-- REPORTS -->
+  <section id="t-reports" class="hidden">
+    <div class="bar noprint">
+      <label>Period<select id="r-period">
+        <option value="today">Today</option><option value="yesterday">Yesterday</option>
+        <option value="week" selected>This week</option><option value="lastweek">Last week</option>
+        <option value="month">This month</option><option value="lastmonth">Last month</option>
+        <option value="year">This year</option><option value="lastyear">Last year</option>
+        <option value="custom">Custom…</option></select></label>
+      <label class="r-custom hidden">From<input type="date" id="r-from"></label>
+      <label class="r-custom hidden">To<input type="date" id="r-to"></label>
+      <label>Who<select id="r-person"></select></label>
+      <label>Job<select id="r-job"><option value="">All jobs</option></select></label>
+      <button class="btn pri" id="btn-report">Run report</button>
+      <button class="btn" id="btn-report-csv">Download CSV</button>
+      <button class="btn" id="btn-report-print">Print / PDF</button>
+    </div>
+    <div id="report-out"><p class="muted">Pick a period and click Run report.</p></div>
   </section>
 
   <!-- PEOPLE -->
@@ -314,7 +336,7 @@ function filteredShifts() {
   return buildShifts(D.punches).filter(s => s.day >= f && s.day <= t && (!tech || s.tech_id == tech) && (!sub || s.sub_id == sub)
     && (!only || s.flags.some(x => x !== 'Edited')));
 }
-function renderAll() { SHIFTS = filteredShifts(); TT = filteredTechTime(); renderNow(); renderShifts(); renderTech(); renderTechTime(); renderPeople(); }
+function renderAll() { fillReportSelects(); SHIFTS = filteredShifts(); TT = filteredTechTime(); renderNow(); renderShifts(); renderTech(); renderTechTime(); renderPeople(); }
 const jobName = id => (D.jobs.find(j => j.id === id) || {}).name || '?';
 
 // ---------- now ----------
@@ -698,6 +720,59 @@ document.addEventListener('change', async e => {
   } catch (err) { toast(err.message); e.target.checked = !on; return; }
   toast(on ? 'Active' : 'Hidden'); refresh();
 });
+
+// ---------- reports ----------
+let REPORT = null;
+function fillReportSelects() {
+  const keep = [$('r-person').value, $('r-job').value];
+  $('r-person').innerHTML = '<option value="">Everyone</option><option value="techs">All techs</option><option value="subs">All sub-workers</option>' +
+    '<optgroup label="Techs">' + D.techs.map(t => `<option value="tech:${t.id}">${esc(t.name)}</option>`).join('') + '</optgroup>' +
+    '<optgroup label="Sub-workers">' + D.subs.map(x => `<option value="sub:${x.id}">${esc(x.name)}</option>`).join('') + '</optgroup>';
+  $('r-person').value = keep[0] || '';
+}
+$('r-period').onchange = () => document.querySelectorAll('.r-custom').forEach(x => x.classList.toggle('hidden', $('r-period').value !== 'custom'));
+function reportRange() {
+  if ($('r-period').value === 'custom') return [$('r-from').value, $('r-to').value];
+  return periodRange($('r-period').value, today());
+}
+$('btn-report').onclick = async () => {
+  const [from, to] = reportRange();
+  if (!from || !to || to < from) { toast('Pick a valid From and To date.'); return; }
+  const b = $('btn-report'); b.disabled = true; b.textContent = 'Running…';
+  let data;
+  try { data = await rpc('clock_admin_data', { p_code: CODE, p_from: from + 'T00:00:00' + TZ_OFFSET, p_to: addDays(to, 1) + 'T00:00:00' + TZ_OFFSET }); }
+  catch (e) { toast(e.message); b.disabled = false; b.textContent = 'Run report'; return; }
+  b.disabled = false; b.textContent = 'Run report';
+  const tn = id => (data.techs.find(t => t.id === id) || {}).name || '?', sn = id => (data.subs.find(x => x.id === id) || {}).name || '?';
+  const all = hoursReport(data, { from, to, person: $('r-person').value }, { tech: tn, sub: sn });
+  const keepJob = $('r-job').value;
+  $('r-job').innerHTML = '<option value="">All jobs</option>' + all.jobs.map(j => `<option>${esc(j)}</option>`).join('');
+  $('r-job').value = all.jobs.includes(keepJob) ? keepJob : '';
+  const r = $('r-job').value ? hoursReport(data, { from, to, person: $('r-person').value, job: $('r-job').value }, { tech: tn, sub: sn }) : all;
+  const who = $('r-person').selectedOptions[0].textContent, jobTxt = $('r-job').value || 'All jobs';
+  const title = `Hours ${fmtDate(from + 'T17:00:00Z')}${to !== from ? ' – ' + fmtDate(to + 'T17:00:00Z') : ''}`;
+  REPORT = { r, from, to, who, jobTxt };
+  const h = x => x.toFixed(2);
+  $('report-out').innerHTML = `
+    <div class="card"><h2>${title}</h2><p class="muted" style="margin:0">${esc(who)} · ${esc(jobTxt)} · run ${fmtDate(Date.now())} ${fmtTime(Date.now())}</p></div>
+    <div class="kpis">${[[h(r.tech + r.sub), 'Total hours'], [h(r.tech), 'Tech hours'], [h(r.sub), 'Sub-worker hours'], [r.byPerson.length, 'People'], [r.byJob.filter(j => !j.job.startsWith('—')).length, 'Jobs']]
+      .map(([v, l]) => `<div class="kpi"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('')}</div>
+    <div class="card"><h2>By person</h2>${r.byPerson.length ? `<table><tr><th>Name</th><th>Role</th><th class="num">Days</th><th class="num">Hours</th><th class="num">To check</th></tr>
+      ${r.byPerson.map(p => `<tr><td>${esc(p.name)}</td><td>${p.role}</td><td class="num">${p.days}</td><td class="num">${h(p.hours)}</td><td class="num">${p.issues || ''}</td></tr>`).join('')}
+      <tr class="tot"><td colspan="3">Total</td><td class="num">${h(r.tech + r.sub)}</td><td></td></tr></table>` : '<p class="muted">No hours in this period.</p>'}</div>
+    <div class="card"><h2>By job</h2>${r.byJob.length ? `<table><tr><th>Job</th><th class="num">Tech hours</th><th class="num">Sub hours</th><th class="num">Total</th></tr>
+      ${r.byJob.map(j => `<tr><td>${esc(j.job)}</td><td class="num">${h(j.tech)}</td><td class="num">${h(j.sub)}</td><td class="num">${h(j.total)}</td></tr>`).join('')}
+      <tr class="tot"><td>Total</td><td class="num">${h(r.tech)}</td><td class="num">${h(r.sub)}</td><td class="num">${h(r.tech + r.sub)}</td></tr></table>
+      <p class="muted">"—" rows are sub-worker time that couldn't be put on a job (the tech wasn't on a job, or a punch is missing).</p>` : '<p class="muted">No hours in this period.</p>'}</div>
+    <div class="card"><h2>Detail</h2>${r.rows.length ? `<table><tr><th>Date</th><th>Name</th><th>Role</th><th>Job</th><th class="num">Hours</th><th>Check</th></tr>
+      ${r.rows.map(x => `<tr><td>${fmtDate(x.day + 'T17:00:00Z')}</td><td>${esc(x.name)}</td><td>${x.role}${x.tech ? ` <span class="muted">(with ${esc(x.tech)})</span>` : ''}</td><td>${esc(x.job)}</td><td class="num">${fmtHours(x.hours)}</td><td>${x.flag ? flagsHtml([x.flag]) : ''}</td></tr>`).join('')}</table>` : '<p class="muted">Nothing to show.</p>'}</div>`;
+};
+$('btn-report-csv').onclick = () => {
+  if (!REPORT) { toast('Run a report first.'); return; }
+  const { r, from, to } = REPORT;
+  download(`hours_${from}_${to}.csv`, [['Date', 'Name', 'Role', 'With tech', 'Job', 'Hours', 'Check']].concat(r.rows.map(x => [x.day, x.name, x.role, x.tech || '', x.job, fmtHours(x.hours), x.flag])));
+};
+$('btn-report-print').onclick = () => { if (!REPORT) { toast('Run a report first.'); return; } window.print(); };
 
 if (CODE) login(CODE);
 </script>

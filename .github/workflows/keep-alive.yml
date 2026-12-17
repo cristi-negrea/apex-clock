@@ -1,0 +1,18 @@
+# Calls the database once a day so the free Supabase project is never paused for inactivity.
+name: Daily database ping
+on:
+  schedule:
+    - cron: "17 11 * * *"   # 6:17 AM Cayman every day
+  workflow_dispatch: {}
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Ping Supabase
+        run: |
+          code=$(curl -s -o /tmp/out.json -w "%{http_code}" -X POST \
+            "https://iuyduwmeimdescaaxyvs.supabase.co/rest/v1/rpc/clock_start" \
+            -H "apikey: sb_publishable_Jg2oNheNBsflI0puJ4S5Xw_otvXeFo1" -H "Content-Type: application/json" -d '{}')
+          echo "HTTP $code"; head -c 200 /tmp/out.json; echo
+          test "$code" = "200"

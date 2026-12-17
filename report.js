@@ -197,4 +197,46 @@ function appBlocks(entries, nowMs = Date.now()) {
     endMs: e.end_at ? new Date(e.end_at).getTime() : nowMs, job: e.job ? jobLabel(e.job, e.job_so) : '(no job name)' }));
 }
 
-if (typeof module !== 'undefined') module.exports = { buildShifts, techSummary, readCSV, toCSV, caymanMs, guessColumns, wiwBlocks, matchJobs, norm, techEntries, appBlocks };
+// ---------- period presets (Cayman days, YYYY-MM-DD, inclusive) ----------
+function periodRange(kind, todayYmd) {
+  const d = new Date(todayYmd + 'T12:00:00Z'), y = d.getUTCFullYear(), m = d.getUTCMonth();
+  const ymd = x => x.toISOString().slice(0, 10), add = (s, n) => { const t = new Date(s + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return ymd(t); };
+  const mon = add(todayYmd, -((d.getUTCDay() + 6) % 7));
+  switch (kind) {
+    case 'today': return [todayYmd, todayYmd];
+    case 'yesterday': return [add(todayYmd, -1), add(todayYmd, -1)];
+    case 'week': return [mon, add(mon, 6)];
+    case 'lastweek': return [add(mon, -7), add(mon, -1)];
+    case 'month': return [ymd(new Date(Date.UTC(y, m, 1, 12))), ymd(new Date(Date.UTC(y, m + 1, 0, 12)))];
+    case 'lastmonth': return [ymd(new Date(Date.UTC(y, m - 1, 1, 12))), ymd(new Date(Date.UTC(y, m, 0, 12)))];
+    case 'year': return [`${y}-01-01`, `${y}-12-31`];
+    case 'lastyear': return [`${y - 1}-01-01`, `${y - 1}-12-31`];
+  }
+  return null;
+}
+
+// ---------- hours report ----------
+// opts: { from, to (YYYY-MM-DD), person: '' | 'techs' | 'subs' | 'tech:ID' | 'sub:ID', job: '' | job name label }
+function hoursReport(data, opts, names) {
+  const { from, to } = opts, person = opts.person || '', job = opts.job || '';
+  const inDay = d => d >= from && d <= to;
+  const tt = techEntries(data.tech_time).filter(e => inDay(e.day));
+  const shifts = buildShifts(data.punches).filter(s => inDay(s.day));
+  const subLines = matchJobs(shifts, appBlocks(data.tech_time), id => String(id));
+  const wantTech = id => person === '' || person === 'techs' || person === 'tech:' + id;
+  const wantSub = id => person === '' || person === 'subs' || person === 'sub:' + id;
+  const lines = [];
+  tt.forEach(e => { if (wantTech(e.tech_id)) lines.push({ day: e.day, role: 'Tech', pid: 'tech:' + e.tech_id, name: names.tech(e.tech_id), job: jobLabel(e.job, e.job_so), hours: e.net, flag: e.flags.filter(f => f !== 'Edited')[0] || '' }); });
+  subLines.forEach(l => { if (wantSub(l.shift.sub_id)) lines.push({ day: l.shift.day, role: 'Sub', pid: 'sub:' + l.shift.sub_id, name: names.sub(l.shift.sub_id), job: l.job, hours: l.hours, flag: l.flag || '', tech: names.tech(l.shift.tech_id) }); });
+  const rows = lines.filter(l => !job || l.job === job).sort((a, b) => a.day.localeCompare(b.day) || a.role.localeCompare(b.role) || a.name.localeCompare(b.name));
+  const sum = (arr, f) => arr.reduce((a, x) => a + (f(x) || 0), 0);
+  const group = (key) => { const m = new Map(); rows.forEach(r => { const k = key(r); if (!m.has(k)) m.set(k, []); m.get(k).push(r); }); return m; };
+  const byPerson = [...group(r => r.pid)].map(([pid, rs]) => ({ pid, name: rs[0].name, role: rs[0].role, days: new Set(rs.map(r => r.day)).size, hours: sum(rs, r => r.hours), issues: rs.filter(r => r.flag).length }))
+    .sort((a, b) => a.role.localeCompare(b.role) || a.name.localeCompare(b.name));
+  const byJob = [...group(r => r.job)].map(([j, rs]) => ({ job: j, tech: sum(rs.filter(r => r.role === 'Tech'), r => r.hours), sub: sum(rs.filter(r => r.role === 'Sub'), r => r.hours) }))
+    .map(r => ({ ...r, total: r.tech + r.sub })).sort((a, b) => (a.job.startsWith('—') - b.job.startsWith('—')) || b.total - a.total);
+  const jobs = [...new Set(lines.map(l => l.job))].sort();
+  return { rows, byPerson, byJob, jobs, tech: sum(rows.filter(r => r.role === 'Tech'), r => r.hours), sub: sum(rows.filter(r => r.role === 'Sub'), r => r.hours) };
+}
+
+if (typeof module !== 'undefined') module.exports = { buildShifts, techSummary, readCSV, toCSV, caymanMs, guessColumns, wiwBlocks, matchJobs, norm, techEntries, appBlocks, periodRange, hoursReport };
