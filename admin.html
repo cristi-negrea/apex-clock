@@ -16,7 +16,7 @@
   nav button { background:transparent; color:#c8d6e5; border:0; padding:8px 12px; border-radius:8px; font-size:14px; cursor:pointer; }
   nav button.on { background:rgba(255,255,255,.14); color:#fff; font-weight:600; }
   header .right { margin-left:auto; display:flex; gap:10px; align-items:center; }
-  main { padding:18px 20px 60px; max-width:1300px; margin:0 auto; }
+  main { padding:18px 20px 60px; max-width:1640px; margin:0 auto; }
   .bar { display:flex; gap:10px; align-items:end; flex-wrap:wrap; margin-bottom:14px; }
   .bar label { display:flex; flex-direction:column; font-size:12px; color:var(--muted); gap:3px; }
   input, select, textarea { font:inherit; padding:7px 9px; border:1px solid #cfd7e1; border-radius:8px; background:#fff; }
@@ -61,7 +61,16 @@
   #btn-publish.pub { background:var(--green); border-color:var(--green); color:#fff; font-weight:600; }
   #btn-publish:disabled { color:var(--muted); background:#f7f9fb; cursor:default; }
   .shint { font-size:12px; margin:0 0 10px; }
-  .sgcard { padding:0; }
+  .sgcard { padding:0; flex:1; min-width:0; margin:0; }
+  .swrap { display:flex; gap:14px; align-items:flex-start; }
+  .sfilt { width:210px; flex:none; background:#fff; border:1px solid var(--line); border-radius:12px; overflow:hidden; position:sticky; top:10px; }
+  .sfilt .fh { display:flex; justify-content:space-between; align-items:center; padding:10px 12px; background:#f7f9fb; border-bottom:1px solid var(--line); }
+  .sfilt details { border-bottom:1px solid var(--line); padding:4px 12px 10px; }
+  .sfilt summary { cursor:pointer; padding:8px 0; font-weight:600; font-size:14px; }
+  .sfilt label { display:flex; gap:6px; align-items:center; font-size:13px; padding:2px 0; min-width:0; }
+  .sfilt select { width:100%; }
+  .flist { max-height:220px; overflow:auto; } .flist label span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  @media (max-width: 1100px) { .swrap { display:block; } .sfilt { width:auto; position:static; margin-bottom:12px; } }
   .sg { table-layout:fixed; width:100%; border-collapse:separate; border-spacing:0; min-width:980px; }
   .sg th { position:sticky; top:0; z-index:2; background:#f7f9fb; padding:10px 8px; text-align:left; border-bottom:1px solid var(--line); border-left:1px solid var(--line); }
   .sg th:first-child { width:200px; border-left:0; }
@@ -173,7 +182,20 @@
       </div>
     </div>
     <p class="muted noprint shint">Click an empty cell to add a shift · click a shift to edit · drag to move (hold Alt / Option to copy) · striped = draft, staff see it after <b>Publish</b></p>
-    <div class="card sgcard" id="sched-grid"></div>
+    <div class="swrap">
+      <aside class="sfilt noprint" id="sfilt">
+        <div class="fh"><b>Filters</b><button type="button" class="btn sm" id="f-clear">Clear</button></div>
+        <details open><summary>👷 Positions</summary>
+          <label><input type="checkbox" class="f-role" value="tech" checked> Techs</label>
+          <label><input type="checkbox" class="f-role" value="sub" checked> Sub-workers</label>
+          <label><input type="checkbox" class="f-role" value="open" checked> Open shifts</label></details>
+        <details open><summary>📍 Job sites</summary><div id="f-jobs" class="flist"></div></details>
+        <details open><summary>👤 User</summary><select id="f-user"><option value="">All</option></select></details>
+        <details open><summary>⚙️ Display</summary>
+          <label><input type="checkbox" id="f-drafts"> Only drafts (not published)</label></details>
+      </aside>
+      <div class="card sgcard" id="sched-grid"></div>
+    </div>
   </section>
 
   <!-- TECH TIME -->
@@ -736,10 +758,25 @@ async function loadSched() {
   } catch (e) { toast(e.message); return; }
   renderSched();
 }
+function fillFilters() {
+  const keep = new Set([...document.querySelectorAll('.f-job:not(:checked)')].map(i => i.value));
+  const ids = [...new Set(SCHED.shifts.map(s => String(s.job_id || 0)))];
+  const name = id => id === '0' ? 'No job' : ((D.jobs.find(j => String(j.id) === id) || {}).name || (SCHED.shifts.find(s => String(s.job_id) === id) || {}).job || '?');
+  $('f-jobs').innerHTML = ids.sort((a, b) => name(a).localeCompare(name(b))).map(id => `<label title="${esc(name(id))}"><input type="checkbox" class="f-job" value="${id}" ${keep.has(id) ? '' : 'checked'}><span>${esc(name(id))}</span></label>`).join('')
+    || '<p class="muted" style="font-size:12px;margin:0">No jobs scheduled this week.</p>';
+  const cur = $('f-user').value;
+  $('f-user').innerHTML = '<option value="">All</option>' + `<optgroup label="Techs">${D.techs.filter(t => t.active).map(t => `<option value="tech:${t.id}">${esc(t.name)}</option>`).join('')}</optgroup>`
+    + `<optgroup label="Sub-workers">${D.subs.filter(t => t.active).map(t => `<option value="sub:${t.id}">${esc(t.name)}</option>`).join('')}</optgroup>`;
+  $('f-user').value = cur;
+}
+function filterShifts(list) {
+  const off = new Set([...document.querySelectorAll('.f-job:not(:checked)')].map(i => i.value)), drafts = $('f-drafts').checked;
+  return list.filter(s => !off.has(String(s.job_id || 0)) && (!drafts || !s.published));
+}
 function renderSched() {
-  const lc = x => String(x || "").toLowerCase(); const { days, shifts } = SCHED, asJobs = $("sched-as").value === "jobs", q = lc($("sched-q").value).trim(), hide = $('sched-hide').checked;
+  const lc = x => String(x || "").toLowerCase(); fillFilters(); const { days } = SCHED, shifts = filterShifts(SCHED.shifts), asJobs = $("sched-as").value === "jobs", q = lc($("sched-q").value).trim(), hide = $('sched-hide').checked;
   $('sched-label').textContent = `${fmtDate(days[0] + 'T17:00:00Z')} – ${fmtDate(days[6] + 'T17:00:00Z')}`;
-  const drafts = shifts.filter(s => !s.published).length;
+  const drafts = SCHED.shifts.filter(s => !s.published).length;
   $('btn-publish').textContent = drafts ? `Publish ${drafts} shift${drafts > 1 ? 's' : ''}` : 'Everything published';
   $('btn-publish').className = 'btn' + (drafts ? ' pub' : ''); $('btn-publish').disabled = !drafts;
   if (!drafts) $('btn-publish').textContent = '✓ Everything published';
@@ -757,7 +794,9 @@ function renderSched() {
   const head = `<tr><th class="muted" style="font-size:12px">${asJobs ? 'Job' : 'Person'}</th>${days.map(d => { const t = new Date(d + 'T17:00:00Z');
     return `<th class="${d === today() ? 'today' : ''}"><span class="dn">${t.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' })}</span><span class="dd">${t.getUTCDate()}</span></th>`; }).join('')}</tr>`;
   const cells = (key, ctx, match) => days.map(d => `<td class="${d === today() ? 'today' : ''}" data-cell="${key}:${d}">${shifts.filter(s => caymanDay(s.starts_at) === d && match(s)).map(s => card(s, ctx)).join('')}<span class="plus">+</span></td>`).join('');
+  const roles = new Set([...document.querySelectorAll('.f-role:checked')].map(i => i.value)), fu = $('f-user').value;
   const personRow = (p, type) => {
+    if (!roles.has(type) || (fu && fu !== type + ':' + p.id)) return '';
     const match = s => type === 'tech' ? s.tech_id === p.id : s.sub_ids.includes(p.id);
     const mine = shifts.filter(match), hrs = mine.reduce((a, s) => a + shiftHours(s), 0);
     if (hide && !mine.length) return '';
@@ -774,8 +813,8 @@ function renderSched() {
       return `<tr>${nameCell(j.name, `${j.zoho_number && !j.name.startsWith(j.zoho_number) ? esc(j.zoho_number) + ' · ' : ''}${hrs.toFixed(1)} person-h`, '', '🏠')}${cells('job:' + j.id, 'job', s => (s.job_id || 0) === j.id)}</tr>`; }).join('')
       || `<tr><td colspan="8" class="muted">No shifts this week. Switch to "People" to add some.</td></tr>`;
   } else {
-    body = openRow + `<tr class="grp"><td colspan="8">Techs</td></tr>${D.techs.filter(t => t.active).map(t => personRow(t, 'tech')).join('')}
-      <tr class="grp"><td colspan="8">Sub-workers</td></tr>${D.subs.filter(s => s.active).map(s => personRow(s, 'sub')).join('')}`;
+    body = (roles.has('open') && !fu ? openRow : '') + (roles.has('tech') ? `<tr class="grp"><td colspan="8">Techs</td></tr>${D.techs.filter(t => t.active).map(t => personRow(t, 'tech')).join('')}` : '')
+      + (roles.has('sub') ? `<tr class="grp"><td colspan="8">Sub-workers</td></tr>${D.subs.filter(s => s.active).map(s => personRow(s, 'sub')).join('')}` : '');
   }
   const dayHrs = d => shifts.filter(s => caymanDay(s.starts_at) === d).reduce((a, s) => a + shiftHours(s) * ((s.tech_id ? 1 : 0) + s.sub_ids.length), 0);
   const total = days.reduce((a, d) => a + dayHrs(d), 0);
@@ -783,6 +822,8 @@ function renderSched() {
     <tr class="tot"><td class="name"><b>Total</b> · ${total.toFixed(1)} h</td>${days.map(d => { const n = shifts.filter(s => caymanDay(s.starts_at) === d).length; return `<td>${n ? `<b>${dayHrs(d).toFixed(1)} h</b><br>${n} shift${n > 1 ? 's' : ''}` : '—'}</td>`; }).join('')}</tr></table>`;
 }
 ['sched-as', 'sched-hide'].forEach(id => $(id).addEventListener('change', () => SCHED && renderSched()));
+$('sfilt').addEventListener('change', () => SCHED && renderSched());
+$('f-clear').onclick = () => { document.querySelectorAll('#sfilt input[type=checkbox]').forEach(i => i.checked = i.id !== 'f-drafts'); $('f-user').value = ''; SCHED && renderSched(); };
 $('sched-q').addEventListener('input', () => SCHED && renderSched());
 function openShift(s, preset) {
   editingShift = s ? s.id : null;
