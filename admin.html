@@ -329,7 +329,9 @@ function fillSelects() {
   $('dt-tech').innerHTML = $('dp-tech').innerHTML;
   $('ds-tech').innerHTML = '<option value="">— no tech —</option>' + D.techs.filter(t => t.active).map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('');
   $('dt-job').innerHTML = D.jobs.map(j => `<option value="${j.id}">${esc(j.name)}${j.active ? '' : ' (hidden)'}</option>`).join('');
-  $('ds-job').innerHTML = '<option value="">— none —</option>' + D.jobs.filter(j => j.active).map(j => `<option value="${j.id}">${esc(j.name)}</option>`).join('');
+  const jobOpt = j => `<option value="${j.id}">${esc(j.name)}${j.zoho_number && !j.name.startsWith(j.zoho_number) ? ' (' + esc(j.zoho_number) + ')' : ''}</option>`;
+  $('ds-job').innerHTML = '<option value="">— none —</option>' + `<optgroup label="Ticked jobs">${D.jobs.filter(j => j.active).map(jobOpt).join('')}</optgroup>` +
+    `<optgroup label="Other jobs (the scheduled tech still sees it)">${D.jobs.filter(j => !j.active).map(jobOpt).join('')}</optgroup>`;
 }
 function filteredShifts() {
   const f = $('f-from').value, t = $('f-to').value, tech = $('f-tech').value, sub = $('f-sub').value, only = $('f-issues').checked;
