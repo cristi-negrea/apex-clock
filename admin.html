@@ -79,7 +79,7 @@
     <button data-tab="bytech">By tech</button>
     <button data-tab="match">Job hours</button>
     <button data-tab="reports">Reports</button>
-    <button data-tab="people">People</button>
+    <button data-tab="people">Staff &amp; Jobs Setup</button>
     <button data-tab="settings">Settings</button>
   </nav>
   <div class="right"><button class="btn sm" id="btn-logout">Sign out</button></div>
@@ -542,7 +542,7 @@ $('btn-csv-tt').onclick = () => download(`tech-time_${$('f-from').value}_${$('f-
   [['Date', 'Tech', 'Job', 'Start', 'End', 'Break min', 'Hours', 'Problems', 'Note']].concat(TT.map(e => [e.day, techName(e.tech_id), jobLabel(e.job, e.job_so), fmtTime(e.startMs), e.endMs ? fmtTime(e.endMs) : '', e.breakMin, fmtHours(e.net), e.flags.join('; '), e.note || ''])));
 const hm = ms => new Date(ms).toLocaleTimeString('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit' });
 function openTT(e) {
-  if (!D.jobs.length) { toast('Add a job first (People tab).'); return; }
+  if (!D.jobs.length) { toast('Add a job first (Staff & Jobs Setup tab).'); return; }
   editingTT = e ? e.id : null;
   $('dt-title').textContent = e ? 'Edit tech time' : 'Add tech time';
   $('dt-del').classList.toggle('hidden', !e);
@@ -587,12 +587,12 @@ $('btn-zoho-sync').onclick = async () => {
 $('btn-zoho-connect').onclick = async () => {
   const g = $('s-zoho-grant').value.trim(); if (!g) { toast('Paste the Zoho code first.'); return; }
   try { await fn('zoho-jobs', { code: CODE, action: 'connect', grant: g }); } catch (e) { toast(e.message); return; }
-  $('s-zoho-grant').value = ''; toast('Zoho connected. Now click "Get jobs from Zoho" in People.'); refresh();
+  $('s-zoho-grant').value = ''; toast('Zoho connected. Now click "Get jobs from Zoho" in Staff & Jobs Setup.'); refresh();
 };
 function openJob(j) {
   editingJob = j ? j.id : null;
   $('dj-title').textContent = j ? 'Edit job' : 'Add job';
-  $('dj-name').value = j ? j.name : ''; $('dj-active').checked = j ? j.active : true;
+  $('dj-name').value = j ? j.name : ''; $('dj-active').checked = j ? j.active : false;
   $('dj-desc').value = (j && j.description) || '';
   $('dj-zoho').classList.toggle('hidden', !(j && j.zoho_name)); $('dj-zoho').textContent = j && j.zoho_name ? `Zoho: ${j.zoho_name}` : '';
   $('dlg-job').showModal();

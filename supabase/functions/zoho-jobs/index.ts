@@ -1,38 +1,16 @@
 // Apex Clock: pull open Sales Orders from Zoho Books into the jobs list.
 // POST { code, action: "sync" }            -> reads open sales orders, updates jobs
 // POST { code, action: "connect", grant }  -> swaps a Zoho Self Client grant code for a refresh token
-// Secrets: ZOHO_CLIENT_ID, ZOHO_CLIENT_SECRET (optional ZOHO_ORG_ID, ZOHO_ACCOUNTS_URL)
+// Zoho client ID/secret: admin Settings page (or secrets ZOHO_CLIENT_ID / ZOHO_CLIENT_SECRET)
 const ORG = Deno.env.get("ZOHO_ORG_ID") ?? "754195897"; // Apex Group Ltd
 const ACCOUNTS = Deno.env.get("ZOHO_ACCOUNTS_URL") ?? "https://accounts.zoho.com";
-const SB_URL = Deno.env.get("SUPABASE_URL")!;
-const SB_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const CORS = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-};
-const out = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
+import { config, out, rpc, CORS } from "./config.ts";
 
-async function rpc(fn: string, args: Record<string, unknown> = {}) {
-  const r = await fetch(`${SB_URL}/rest/v1/rpc/${fn}`, {
-    method: "POST",
-    headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, "Content-Type": "application/json" },
-    body: JSON.stringify(args),
-  });
-  const body = await r.json().catch(() => null);
-  if (!r.ok) throw new Error((body && body.message) || `database error ${r.status}`);
-  return body;
-}
-
+let CFG: Record<string, string> = {};
 async function token(params: Record<string, string>) {
   const r = await fetch(`${ACCOUNTS}/oauth/v2/token`, {
     method: "POST",
-    body: new URLSearchParams({
-      client_id: Deno.env.get("ZOHO_CLIENT_ID") ?? "",
-      client_secret: Deno.env.get("ZOHO_CLIENT_SECRET") ?? "",
-      ...params,
-    }),
+    body: new URLSearchParams({ client_id: CFG.zoho_client_id, client_secret: CFG.zoho_client_secret, ...params }),
   });
   return await r.json();
 }
@@ -48,7 +26,8 @@ Deno.serve(async (req) => {
   try {
     const login = await rpc("clock_admin_login", { p_code: body.code ?? "" });
     if (login.error) return out({ error: login.error }, 401);
-    if (!Deno.env.get("ZOHO_CLIENT_ID") || !Deno.env.get("ZOHO_CLIENT_SECRET")) return out({ error: "zoho_not_setup" });
+    CFG = await config();
+    if (!CFG.zoho_client_id || !CFG.zoho_client_secret) return out({ error: "zoho_not_setup" });
 
     if (body.action === "connect") {
       const t = await token({ grant_type: "authorization_code", code: clean(body.grant) });
