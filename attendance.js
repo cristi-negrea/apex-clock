@@ -40,3 +40,27 @@ function attendanceWeek(data,kind,id,from) {
 }
 function clockDuration(hours){return fmtDur(hours*36e5)}
 function clockDelta(h){return (h<0?'−':h>0?'+':'')+clockDuration(Math.abs(h))}
+
+// Allocate schedule minutes once per person/day, even when all visits are <= 5h.
+function planLunch(shifts){
+ const groups=new Map();
+ for(const s of shifts){
+   s.lunchByPerson={};
+   const people=[...(s.tech_id?['tech:'+s.tech_id]:[]),...s.sub_ids.map(id=>'sub:'+id)];
+   if(!people.length)people.push('open:'+s.id);
+   for(const person of people){
+     const key=person+'/'+caymanDay(s.starts_at);
+     if(!groups.has(key))groups.set(key,[]);
+     groups.get(key).push({s,person,job:String(s.job_id||0),hours:(new Date(s.ends_at)-new Date(s.starts_at))/36e5});
+   }
+ }
+ for(const parts of groups.values()){
+   const total=parts.reduce((v,p)=>v+p.hours,0);
+   if(total>5)clockLunch(parts,parts.map(p=>({...p.s,published:true,job:p.job,job_id:p.job,job_so:null})),60);
+   for(const p of parts)p.s.lunchByPerson[p.person]=Math.round(((new Date(p.s.ends_at)-new Date(p.s.starts_at))/36e5-p.hours)*60);
+ }
+ for(const s of shifts){
+   const mins=Object.values(s.lunchByPerson);
+   s.break_min=mins[0];s.crewLunch=mins.reduce((a,b)=>a+b,0)/mins.length;
+ }
+}

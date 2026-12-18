@@ -1,4 +1,5 @@
--- Run inside a transaction with rollback only
+-- Synthetic fixtures. This script always rolls back.
+begin;
 insert into apexclock.techs(id,name) values(-88221,'Clock QA');
 insert into apexclock.subs(id,name) values(-88221,'Clock QA');
 insert into apexclock.jobs(id,name) overriding system value values(-88221,'QA first'),(-88222,'QA second');
@@ -23,3 +24,4 @@ do $$ begin
  if apexclock.allocate_lunch('sub',-88221,'2031-01-06')<>60 then raise exception 'sub'; end if;
 end $$;
 select 'passed' result;
+rollback;

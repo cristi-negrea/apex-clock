@@ -27,3 +27,7 @@ assert.equal(techEntries([entry('A',7,null)],Date.parse(at(9)))[0].net,null);
 punches[1].at=at(23);data.tech_time=[entry('A',7,23)];
 assert.match(run()[0].flag,/Over 14h/);
 console.log('Attendance calculations passed');
+context.planLunch(data.shifts);
+assert.equal(data.shifts.filter(s=>s.job==='A').reduce((a,s)=>a+s.break_min,0),30);
+assert.equal(data.shifts[1].break_min,30);
+assert.equal(data.shifts[1].lunchByPerson['sub:2'],30);

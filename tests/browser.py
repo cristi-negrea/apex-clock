@@ -1,6 +1,6 @@
 from playwright.sync_api import sync_playwright
 from datetime import datetime,timezone,timedelta
-import json,os
+
 day=str(datetime.now(timezone(timedelta(hours=-5))).date())
 def hour(h):return day+'T%02d:00:00-05:00'%h
 t=dict(id=1,name='Alex Example',active=True,has_pin=True)
@@ -36,11 +36,12 @@ with sync_playwright() as p:
   print(who,page.inner_text('#week-total'),page.evaluate("document.documentElement.scrollWidth"))
   assert '8h 00m' in page.inner_text('#week-total')
   page.locator('.daily').filter(has_text='8h 00m').first.locator('summary').click()
+  assert page.evaluate('document.documentElement.scrollWidth')<=390
   page.once('dialog',lambda d:d.accept('Please review my start'))
   with page.expect_request('**/clock_staff_event') as req:
    page.locator('.daily[open] .request').click()
   assert req.value.post_data_json['p_action']=='request'
-  page.wait_for_selector('.daily:not([open])')
+  page.wait_for_selector('.daily[open]',state='hidden')
   page.click('[data-week="-1"]')
   page.click('[data-tab=clock]')
   if who=='tech':
@@ -56,9 +57,21 @@ with sync_playwright() as p:
  page.keyboard.press('Escape')
  page.click('[data-decision=approve]')
  page.wait_for_selector('button:has-text("Approved")')
+ page.locator('#sheet-body [data-ttedit]').first.click()
+ page.fill('#dt-reason','Time checked')
+ page.click('#dt-save')
+ page.wait_for_selector('button:has-text("Approve attendance")')
+ assert not page.locator('[data-decision=approve]').is_disabled()
  page.click('button[data-openperson="sub:2"]')
  page.click('#sheet-body [data-edit="1"]')
  page.keyboard.press('Escape')
+ page.click('[data-backlist]')
+ entry['end_at']=None
+ page.click('[data-weekmove="0"]')
+ page.wait_for_selector('tr[data-openperson="tech:1"] .other')
+ page.click('tr[data-openperson="tech:1"]')
+ assert page.locator('[data-decision=approve]').is_disabled()
+ entry['end_at']=hour(16)
  for tab in ['sched','now','people','reports','sheets']:
   page.click('[data-tab='+tab+']')
   page.wait_for_timeout(140)
