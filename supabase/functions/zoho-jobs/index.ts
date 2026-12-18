@@ -17,16 +17,85 @@ async function token(params: Record<string, string>) {
 
 const clean = (s: unknown) => String(s ?? "").replace(/\s+/g, " ").trim();
 
+const TOK = /\b(SG-\d{4,6}|SO-\d{4,6}|QX\d{5,7}|APX\d{2,5})\b/gi;
+const toks = (s: string) => [...new Set((s.match(TOK) ?? []).map((x) => x.toUpperCase()))];
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+type Job = { zoho_id: string; number: string; ref?: string; stock?: unknown };
+async function zget(url: string, H: RequestInit) {
+  for (let i = 0; i < 3; i++) {
+    const r = await fetch(url, H);
+    if (r.status === 429) { await sleep(2000 * (i + 1)); continue; }
+    const d = await r.json();
+    if (d.code !== 0) throw new Error(d.code === 57 || /scope|authori/i.test(d.message ?? "") ? "zoho_scope" : (d.message ?? "zoho_api_failed"));
+    return d;
+  }
+  throw new Error("zoho_rate_limited");
+}
+async function stockScan(api: string, H: RequestInit, jobs: Job[]): Promise<string | null> {
+  // token -> job (SO number first, then the quote / APX numbers in the SO reference)
+  const byTok = new Map<string, Job>();
+  for (const j of jobs) for (const k of [j.number.toUpperCase(), ...toks(j.ref ?? "")]) if (!byTok.has(k)) byTok.set(k, j);
+  const stocked: { item_id: string; name: string; sku: string; qty: number; stamp: string; job: Job }[] = [];
+  for (let page = 1; page <= 60; page++) {
+    const d = await zget(`${api}/books/v3/items?organization_id=${ORG}&filter_by=Status.Active&per_page=200&page=${page}`, H);
+    for (const it of d.items ?? []) {
+      const qty = Number(it.actual_available_stock ?? 0); // physical stock
+      if (it.item_type !== "inventory" || !(qty > 0)) continue;
+      const sku = clean(it.sku), name = clean(it.name);
+      const order = [...toks(sku).filter((x) => /^S[GO]-/.test(x)), ...toks(name).filter((x) => x.startsWith("SG-")), ...toks(name + " " + sku).filter((x) => x.startsWith("QX")),
+        ...toks(name + " " + sku).filter((x) => x.startsWith("APX")), ...toks(name).filter((x) => x.startsWith("SO-"))];
+      const job = order.map((k) => byTok.get(k)).find(Boolean);
+      if (job) stocked.push({ item_id: String(it.item_id), name, sku, qty, stamp: String(it.stock_last_modified_time ?? it.last_modified_time ?? ""), job });
+    }
+    if (!d.page_context?.has_more_page) break;
+  }
+  // value from the supplier bills for each item (cached until the item's stock changes)
+  const cache = new Map<string, { stamp: string; value: number | null; billed_qty: number | null }>();
+  if (stocked.length) for (const c of (await rpc("clock_service_item_cache", { p_ids: stocked.map((s) => s.item_id) })) ?? []) cache.set(c.item_id, c);
+  const fresh: unknown[] = [], billCache = new Map<string, any>();
+  let calls = 0, billsOk = true;
+  for (const s of stocked) {
+    if (!billsOk) break;
+    const c = cache.get(s.item_id);
+    if (c && c.stamp === s.stamp) continue;
+    if (calls > 70) break; // stay well under Zoho's per-minute limit; the rest fill in on the next sync
+    let value = 0, billed = 0, bl: any;
+    try { bl = await zget(`${api}/books/v3/bills?organization_id=${ORG}&item_id=${s.item_id}&per_page=50`, H); calls++; }
+    catch (_e) { billsOk = false; break; } // no access to bills: show the stock without a value
+    for (const b of bl.bills ?? []) {
+      let full = billCache.get(b.bill_id);
+      if (!full) { full = (await zget(`${api}/books/v3/bills/${b.bill_id}?organization_id=${ORG}`, H)).bill; billCache.set(b.bill_id, full); calls++; await sleep(300); }
+      const fx = Number(full.exchange_rate) || 1;
+      for (const li of full.line_items ?? []) if (String(li.item_id) === s.item_id) { value += Number(li.item_total ?? 0) * fx; billed += Number(li.quantity ?? 0); }
+    }
+    cache.set(s.item_id, { stamp: s.stamp, value: Math.round(value * 100) / 100, billed_qty: billed });
+    fresh.push({ item_id: s.item_id, stamp: s.stamp, value: Math.round(value * 100) / 100, billed_qty: billed });
+    await sleep(300);
+  }
+  if (fresh.length) await rpc("clock_service_item_cache_set", { p_rows: fresh });
+  for (const s of stocked) {
+    const c = cache.get(s.item_id), billedQty = c?.billed_qty ?? 0;
+    const v = c?.value == null ? null : billedQty > s.qty ? c.value * s.qty / billedQty : c.value;
+    const st = (s.job.stock ??= { value: 0, items: [] as unknown[] }) as { value: number; items: unknown[] };
+    st.items.push({ id: s.item_id, name: s.name, sku: s.sku, qty: s.qty, value: v == null ? null : Math.round(v * 100) / 100 });
+    st.value = Math.round((st.value + (v ?? 0)) * 100) / 100;
+  }
+  return billsOk ? null : "no_bills_access";
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return out({ error: "post_only" }, 405);
-  let body: { code?: string; action?: string; grant?: string };
+  let body: { code?: string; action?: string; grant?: string; token?: string };
   try { body = await req.json(); } catch { return out({ error: "bad_request" }, 400); }
 
   try {
-    const login = await rpc("clock_admin_login", { p_code: body.code ?? "" });
-    if (login.error) return out({ error: login.error }, 401);
     CFG = await config();
+    const byCron = !body.code && !!body.token && body.token === CFG.report_token;
+    if (!byCron) {
+      const login = await rpc("clock_admin_login", { p_code: body.code ?? "" });
+      if (login.error) return out({ error: login.error }, 401);
+    }
     if (!CFG.zoho_client_id || !CFG.zoho_client_secret) return out({ error: "zoho_not_setup" });
 
     if (body.action === "connect") {
@@ -42,7 +111,8 @@ Deno.serve(async (req) => {
       const t = await token({ grant_type: "refresh_token", refresh_token: refresh });
       if (!t.access_token) return out({ error: "zoho_token_failed", detail: t.error ?? null });
       const api = t.api_domain ?? "https://www.zohoapis.com";
-      const jobs: { zoho_id: string; number: string; name: string; total: number | null }[] = [];
+      const jobs: { zoho_id: string; number: string; name: string; total: number | null; ref?: string; stock?: unknown }[] = [];
+      const H = { headers: { Authorization: `Zoho-oauthtoken ${t.access_token}` } };
       for (let page = 1; page <= 20; page++) {
         const r = await fetch(`${api}/books/v3/salesorders?organization_id=${ORG}&filter_by=Status.Open&per_page=200&page=${page}`,
           { headers: { Authorization: `Zoho-oauthtoken ${t.access_token}` } });
@@ -50,12 +120,16 @@ Deno.serve(async (req) => {
         if (d.code !== 0) return out({ error: "zoho_api_failed", detail: d.message ?? null });
         for (const so of d.salesorders ?? []) {
           const name = [clean(so.salesorder_number), clean(so.customer_name), clean(so.reference_number)].filter(Boolean).join(" · ");
-          jobs.push({ zoho_id: String(so.salesorder_id), number: clean(so.salesorder_number), name, total: typeof so.total === "number" ? so.total : null });
+          jobs.push({ zoho_id: String(so.salesorder_id), number: clean(so.salesorder_number), name, total: typeof so.total === "number" ? so.total : null, ref: clean(so.reference_number) });
         }
         if (!d.page_context?.has_more_page) break;
       }
-      const res = await rpc("clock_admin_sync_jobs", { p_code: body.code, p_jobs: jobs });
-      return out(res);
+      // ---- job materials in physical stock (item name / SKU carries the SO number or the quote number)
+      let stockErr: string | null = null;
+      let valueNote: string | null = null;
+      try { valueNote = await stockScan(api, H, jobs); } catch (e) { stockErr = String((e as Error).message ?? e); }
+      const res = await rpc("clock_service_sync_jobs", { p_jobs: jobs.map(({ ref: _r, ...j }) => j), p_with_stock: !stockErr });
+      return out({ ...res, stock_error: stockErr, value_note: valueNote });
     }
     return out({ error: "bad_action" }, 400);
   } catch (e) {

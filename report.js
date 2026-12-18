@@ -288,4 +288,70 @@ function jobLabourCost(j, rates) {
   let c = 0; for (const p of j.people.values()) c += p.reg * regRate(rates, p.role) + p.ot * otRate(rates, p.role); return c;
 }
 
-if (typeof module !== 'undefined') module.exports = { mondayOf, jobCosting, jobLabourCost, buildShifts, techSummary, readCSV, toCSV, caymanMs, guessColumns, wiwBlocks, matchJobs, norm, techEntries, appBlocks, periodRange, hoursReport };
+// ---------- cost sheet (.xlsx) reader: no library, reads the values Excel saved ----------
+async function unzipXlsx(buf) {
+  const u8 = new Uint8Array(buf), dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength), files = {};
+  let eocd = -1; for (let i = u8.length - 22; i >= Math.max(0, u8.length - 70000); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) throw new Error('not_xlsx');
+  let p = dv.getUint32(eocd + 16, true); const n = dv.getUint16(eocd + 10, true), td = new TextDecoder();
+  for (let k = 0; k < n; k++) {
+    if (dv.getUint32(p, true) !== 0x02014b50) break;
+    const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true), nlen = dv.getUint16(p + 28, true), xlen = dv.getUint16(p + 30, true), clen = dv.getUint16(p + 32, true), off = dv.getUint32(p + 42, true);
+    const name = td.decode(u8.subarray(p + 46, p + 46 + nlen)); p += 46 + nlen + xlen + clen;
+    if (!/\.(xml|rels)$/.test(name)) continue;
+    const start = off + 30 + dv.getUint16(off + 26, true) + dv.getUint16(off + 28, true), raw = u8.subarray(start, start + csize);
+    files[name] = method === 0 ? td.decode(raw) : await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+  }
+  return files;
+}
+const xmlText = s => s.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+async function readXlsx(buf) {
+  const f = await unzipXlsx(buf);
+  const shared = (f['xl/sharedStrings.xml'] || '').match(/<si>[\s\S]*?<\/si>/g)?.map(x => (x.match(/<t[^>]*>[\s\S]*?<\/t>/g) || []).map(xmlText).join('')) || [];
+  const rels = {}; for (const m of (f['xl/_rels/workbook.xml.rels'] || '').matchAll(/<Relationship\b[^>]*>/g)) { const id = /Id="([^"]+)"/.exec(m[0]), t = /Target="([^"]+)"/.exec(m[0]); if (id && t) rels[id[1]] = t[1].replace(/^\/?(xl\/)?/, 'xl/'); }
+  const sheets = [];
+  for (const m of (f['xl/workbook.xml'] || '').matchAll(/<sheet\b[^>]*>/g)) {
+    const name = xmlText((/name="([^"]+)"/.exec(m[0]) || [])[1] || ''), rid = (/r:id="([^"]+)"/.exec(m[0]) || [])[1], xml = f[rels[rid]] || '', cells = {};
+    for (const c of xml.matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+      const ref = (/r="([A-Z]+\d+)"/.exec(c[1]) || [])[1], t = (/t="([^"]+)"/.exec(c[1]) || [])[1], body = c[2] || '';
+      if (!ref) continue; const v = /<v>([\s\S]*?)<\/v>/.exec(body);
+      if (t === 's') cells[ref] = v ? shared[+v[1]] : ''; else if (t === 'inlineStr') cells[ref] = xmlText(body); else if (t === 'str' || t === 'e') cells[ref] = v ? xmlText(v[1]) : ''; else if (v) cells[ref] = t === 'b' ? v[1] === '1' : Number(v[1]);
+    }
+    sheets.push({ name, cells });
+  }
+  return sheets;
+}
+// Apex cost sheet: one tab per product (Windows, Motorized Screens, Blinds, Shutters, Crimsafe...).
+function parseCostSheet(sheets, fileName = '') {
+  const num = v => typeof v === 'number' && isFinite(v) ? v : 0, low = s => String(s || '').trim().toLowerCase();
+  const out = [];
+  for (const sh of sheets) {
+    const C = sh.cells, rows = {};
+    for (const ref in C) { const m = /^A(\d+)$/.exec(ref); if (m && typeof C[ref] === 'string' && C[ref].trim()) rows[low(C[ref])] = +m[1]; }
+    const find = (...names) => { for (const n of names) { const r = Object.keys(rows).find(k => k === n || k.startsWith(n)); if (r) return rows[r]; } return null; };
+    const rTot = find('final material cost'), rLand = find('landed kyd', 'landed'), rMat = find('total materials'), rLab = Object.keys(rows).find(k => k === 'labour' || k === 'labor'), rBuck = find('bucking'), rInst = find('total install'), rProj = find('project total');
+    if (!rTot || !rLand || !rProj) continue;
+    const labRow = rLab ? rows[rLab] : null;
+    const items = []; for (let r = 3; r < (rows['total'] || 14); r++) { const b = num(C['B' + r]) + num(C['C' + r]); if (b) items.push({ label: String(C['A' + r] || 'Item').trim(), amount: b }); }
+    const extras = []; if (rInst) for (let r = rInst + 1; r < rProj; r++) if (C['A' + r] && num(C['B' + r])) extras.push({ label: String(C['A' + r]).trim(), amount: num(C['B' + r]) });
+    const e = { name: sh.name, items, supplier: num(C['B' + rTot]), landed: num(C['B' + rLand]), markup: num(C['D' + (find('markup') || 0)]), mat_sell: num(C['B' + (rMat || 0)]),
+      labour: labRow ? num(C['B' + labRow]) : 0, labour_hrs: labRow ? num(C['D' + labRow]) : 0, bucking: num(C['B' + (rBuck || 0)]), extras };
+    e.extras_total = extras.reduce((a, x) => a + x.amount, 0);
+    e.total = num(C['B' + rProj]) + e.extras_total;
+    e.def = items.length === 1 && /^item 1$/i.test(items[0].label) && items[0].amount === 10000;
+    e.inName = !!fileName && low(fileName).includes(low(sh.name).replace(/^motorized /, '').replace(/s$/, ''));
+    out.push(e);
+  }
+  // pre-tick: the products named in the file name, otherwise every tab that is not the blank template
+  const named = out.some(e => e.inName);
+  out.forEach(e => { e.used = e.supplier > 0 && (named ? e.inName : !e.def); delete e.def; delete e.inName; });
+  return out;
+}
+function estimateTotals(sheets) {
+  const u = sheets.filter(s => s.used), sum = k => u.reduce((a, s) => a + (s[k] || 0), 0);
+  const t = { supplier: sum('supplier'), landed: sum('landed'), mat_sell: sum('mat_sell'), labour: sum('labour'), labour_hrs: sum('labour_hrs'), bucking: sum('bucking'), extras: sum('extras_total'), total: sum('total') };
+  t.rate = t.labour_hrs ? t.labour / t.labour_hrs : 45;
+  return t;
+}
+
+if (typeof module !== 'undefined') module.exports = { readXlsx, parseCostSheet, estimateTotals, mondayOf, jobCosting, jobLabourCost, buildShifts, techSummary, readCSV, toCSV, caymanMs, guessColumns, wiwBlocks, matchJobs, norm, techEntries, appBlocks, periodRange, hoursReport };

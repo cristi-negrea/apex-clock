@@ -61,6 +61,11 @@
   #btn-publish.pub { background:var(--green); border-color:var(--green); color:#fff; font-weight:600; }
   #btn-publish:disabled { color:var(--muted); background:#f7f9fb; cursor:default; }
   .shint { font-size:12px; margin:0 0 10px; }
+  .hbar { display:inline-block; width:90px; height:8px; background:#eef1f4; border-radius:4px; overflow:hidden; vertical-align:middle; margin-right:6px; } .hbar i { display:block; height:100%; }
+  .kpi .hbar { width:100%; margin:6px 0 2px; }
+  .tag { display:inline-block; font-size:11px; padding:1px 7px; border-radius:9px; margin-left:4px; font-weight:600; } .tag.stock { background:#e3f6e8; color:#1f7a3d; } .tag.est { background:#e6eef7; color:#2d5d8a; }
+  table.cmp td, table.cmp th { padding:8px 10px; } table.cmp tr:nth-last-child(1) td, table.cmp tr:nth-last-child(3) td { font-weight:700; border-top:2px solid var(--line); }
+  .sheetpick { background:#f7fafd; border:1px solid #d6e4f2; border-radius:10px; padding:10px 12px; margin:8px 0; }
   .jdhead { cursor:pointer; } .jdhead:hover { background:#f7fafd; }
   .jt tr.click { cursor:pointer; } .jt tr.click:hover td { background:#f4f9fd; } .jt tr.un td { color:var(--muted); background:#fafbfc; }
   .jt td, .jt th { padding:10px 12px; } td.otc { color:#c0392b; font-weight:600; }
@@ -81,6 +86,9 @@
   .sfilt select { width:100%; }
   .flist { max-height:220px; overflow:auto; } .flist label span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   @media (max-width: 1100px) { .swrap { display:block; } .sfilt { width:auto; position:static; margin-bottom:12px; } }
+  .budget { border-radius:8px; padding:8px 10px; font-size:13px; line-height:1.45; } .budget.ok { background:#eef6ff; border:1px solid #cfe2f6; }
+  .budget.near { background:#fff6e0; border:1px solid #f1d58a; } .budget.over { background:#fdecea; border:1px solid #f2b8b0; color:#8e2a1f; }
+  .ready td { vertical-align:middle; }
   .seg { display:inline-flex; } .seg .btn { border-radius:0; margin-left:-1px; } .seg .btn:first-child { border-radius:8px 0 0 8px; } .seg .btn:last-child { border-radius:0 8px 8px 0; }
   .seg .btn.on { background:var(--blue); color:#fff; border-color:var(--blue); }
   tr.dayh td { background:#eef3f8; font-weight:700; font-size:13px; padding:7px 10px; } tr.dayh td span { font-weight:400; color:var(--muted); margin-left:8px; }
@@ -176,6 +184,7 @@
       <div class="sgrp" style="margin-left:auto"><button class="btn" id="btn-now-refresh">↻ Refresh</button><button class="btn" onclick="window.print()">Print</button></div></div>
     <div class="kpis" id="now-kpis"></div>
     <div id="now-alerts"></div>
+    <div class="card" id="now-ready-card"><h2>📦 Ready to schedule: materials in stock</h2><div id="now-ready"></div></div>
     <h2 style="margin:6px 0 10px">Today's jobs</h2>
     <div id="now-jobs" class="jgrid2"></div>
     <div class="card"><h2>Techs on a job right now</h2><div id="now-techs"></div></div>
@@ -277,22 +286,20 @@
       </div>
       <div class="sgrp" style="margin-left:auto">
         <input type="search" id="jh-q" placeholder="🔍 Find a job">
-        <button class="btn" id="jh-rates-btn">⚙️ Labour rates</button>
+        <button class="btn" id="jh-rates-btn">⚙️ Overtime rules</button>
         <button class="btn" id="jh-csv">Export</button>
       </div>
     </div>
     <div class="card hidden" id="jh-rates">
-      <h2>Standard labour rates and overtime</h2>
-      <p class="muted" style="margin-top:0">Used for every job. You can still change them for one job in its productivity calculator. Overtime rate left at 0 means 1.5 × regular.</p>
+      <h2>Overtime rules</h2>
+      <p class="muted" style="margin-top:0">Each job's labour rate comes from its cost sheet (labour ÷ labour hours, usually $45/h). The default rate is only used for jobs without a cost sheet.</p>
       <div class="rates">
-        <label>Tech regular ($/h)<input type="number" step="0.01" min="0" id="lr-tech_reg"></label>
-        <label>Tech overtime ($/h)<input type="number" step="0.01" min="0" id="lr-tech_ot"></label>
-        <label>Sub-contractor regular ($/h)<input type="number" step="0.01" min="0" id="lr-sub_reg"></label>
-        <label>Sub-contractor overtime ($/h)<input type="number" step="0.01" min="0" id="lr-sub_ot"></label>
+        <label>Default labour rate ($/h)<input type="number" step="0.01" min="0" id="lr-tech_reg"></label>
+        <input type="hidden" id="lr-tech_ot"><input type="hidden" id="lr-sub_reg"><input type="hidden" id="lr-sub_ot">
         <label>Overtime after (hours per week)<input type="number" step="0.5" min="0" id="lr-ot_week"></label>
         <label>Overtime after (hours per day, 0 = off)<input type="number" step="0.5" min="0" id="lr-ot_day"></label>
       </div>
-      <div class="row" style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px"><button class="btn" id="lr-cancel">Close</button><button class="btn pri" id="lr-save">Save rates</button></div>
+      <div class="row" style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px"><button class="btn" id="lr-cancel">Close</button><button class="btn pri" id="lr-save">Save</button></div>
     </div>
     <div id="jh-list"></div>
     <div id="jh-detail" class="hidden"></div>
@@ -360,7 +367,7 @@
       <details><summary style="cursor:pointer">How to connect Zoho</summary>
         <ol class="muted" style="padding-left:18px">
           <li>Open <a href="https://api-console.zoho.com" target="_blank">api-console.zoho.com</a> signed in as a Zoho user with access to Apex Group Ltd's books, and open the <b>Self Client</b>.</li>
-          <li>Under <b>Generate Code</b>, scope: <code>ZohoBooks.salesorders.READ</code>, time: 10 minutes, any description. Click Create and pick the Apex Group Ltd portal.</li>
+          <li>Under <b>Generate Code</b>, scope: <code>ZohoBooks.salesorders.READ,ZohoBooks.settings.READ,ZohoBooks.bills.READ</code> (sales orders, items for the stock check, bills for the stock value), time: 10 minutes, any description. Click Create and pick the Apex Group Ltd portal.</li>
           <li>Copy the code, paste it below and click <b>Connect Zoho</b> within 10 minutes.</li>
         </ol>
       </details>
@@ -425,6 +432,7 @@
   <div style="display:flex;gap:8px"><label style="flex:1">Unpaid break<select id="ds-break"><option value="0">None</option><option value="15">15 min</option><option value="30">30 min</option><option value="45">45 min</option><option value="60">60 min</option></select></label>
     <label style="flex:1">Colour<select id="ds-color"></select></label></div>
   <label>Job (optional)<select id="ds-job"></select></label>
+  <div id="ds-budget" class="hidden"></div>
   <label>Techs on this job (tick as many as you need, none = open shift)</label>
   <div id="ds-techs" class="pick"></div>
   <label>Sub-contractors on this job (they clock in with the first tech: the one you clicked on, or the first ticked)</label>
@@ -465,7 +473,7 @@ let D = { techs: [], subs: [], punches: [], jobs: [], tech_time: [], open_tech_t
 
 const subName = id => (D.subs.find(s => s.id === id) || {}).name || '?';
 const techName = id => (D.techs.find(t => t.id === id) || {}).name || '?';
-const toast = m => { const t = $('toast'); t.textContent = m; t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', 2600); };
+const toast = (m, ms = 2600) => { const t = $('toast'); t.textContent = m; t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', ms); };
 const flagsHtml = f => f.map(x => `<span class="flag ${x.split(' ')[0]}">${esc(x)}</span>`).join('');
 const today = () => caymanDay(Date.now());
 const addDays = (ymd, n) => { const d = new Date(ymd + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
@@ -598,11 +606,25 @@ function renderNow() {
       s.sub_ids.forEach(id => { schedSubs.add(id); const h = subSt(id, sm); if (h.includes('st late')) late++; rows.push(`<tr><td>🔧 ${esc(subName(id))}</td><td>${h}</td></tr>`); });
       if (!s.tech_id && !s.sub_ids.length) rows.push(`<tr><td colspan="2">${st('late', 'Open shift: nobody assigned')}</td></tr>`);
     });
-    const drafts = list.filter(s => !s.published).length;
+    const drafts = list.filter(s => !s.published).length, est = estOf(j.id ? j : null), worked = est && ALLJ && ALLJ.get(j.id) ? ALLJ.get(j.id).hours : 0;
+    if (est && est.labour_hrs) rows.push(`<tr><td colspan="2"><small class="muted">Cost sheet hours</small> ${bar(worked, est.labour_hrs)} <small class="muted">${hrs(worked)} of ${hrs(est.labour_hrs)} h used</small></td></tr>`);
     return `<div class="jcard" style="--c:${shiftColor(f)}"><h3>${esc(name)}</h3>
       <div class="sub">${shortTime(start)} – ${shortTime(end)}${j.zoho_name && j.zoho_name !== name ? ' · ' + esc(j.zoho_name) : ''}${j.description ? ' · ' + esc(j.description) : ''}${drafts ? ` · <b style="color:#b7950b">${drafts} draft (staff can't see it)</b>` : ''}</div>
       ${notes ? `<div class="wn">📝 ${esc(notes)}</div>` : ''}<table>${rows.join('')}</table></div>`;
   });
+  // jobs with physical stock in Zoho: ready to be scheduled
+  const nowMs2 = Date.now(), ready = D.jobs.filter(j => j.stock_items && j.stock_items.length).map(j => {
+    const next = (D.shifts || []).filter(s => s.job_id === j.id && new Date(s.ends_at) > nowMs2).sort((a, b) => new Date(a.starts_at) - new Date(b.starts_at))[0];
+    return { j, next, e: estOf(j), worked: ALLJ && ALLJ.get(j.id) ? ALLJ.get(j.id).hours : 0 };
+  }).sort((a, b) => (!!a.next - !!b.next) || a.j.name.localeCompare(b.j.name));
+  $('now-ready').innerHTML = ready.length ? `<table class="ready"><tr><th>Job</th><th class="num">Stock value</th><th>Items</th><th>Cost sheet hours</th><th>Next shift</th><th></th></tr>${ready.map(r => `<tr>
+      <td class="wrap"><b>${esc(r.j.name)}</b>${r.j.zoho_name && r.j.zoho_name !== r.j.name ? `<br><small class="muted">${esc(r.j.zoho_name)}</small>` : ''}</td>
+      <td class="num">${r.j.stock_value != null ? money0(+r.j.stock_value) : '—'}</td><td class="wrap"><small>${esc(r.j.stock_items.map(i => i.name).join(', '))}</small></td>
+      <td>${r.e && r.e.labour_hrs ? `${bar(r.worked, r.e.labour_hrs)} <small class="muted">${hrs(r.worked)} / ${hrs(r.e.labour_hrs)} h</small>` : '<small class="muted">no cost sheet</small>'}</td>
+      <td>${r.next ? `${fmtDate(r.next.starts_at)} ${shortTime(r.next.starts_at)}` : '<span class="st late">Not scheduled</span>'}</td>
+      <td class="noprint"><button class="btn sm" data-schedjob="${r.j.id}">+ Schedule</button></td></tr>`).join('')}</table>`
+    : `<p class="muted">No job has materials in physical stock in Zoho${D.jobs.some(j => j.stock_at) ? '' : ' yet (the stock check runs with the Zoho sync)'}.</p>`;
+  if (!ALLJ && D.jobs.some(j => j.estimate)) allJobHours().then(renderNow).catch(() => {});
   $('now-jobs').innerHTML = cards.join('') || '<p class="muted">Nothing is scheduled for today. Add shifts on the Schedule tab.</p>';
   // working but not scheduled
   const techsOn = D.open_tech_time || [];
@@ -630,6 +652,8 @@ function renderNow() {
   $('now-done').innerHTML = done.length ? `<table><tr><th>Name</th><th>Role</th><th>Job</th><th>From</th><th>To</th><th class="num">Hours</th></tr>${done.map(d => `<tr><td>${esc(d.who)}</td><td>${d.role}</td><td class="wrap">${esc(d.job)}</td><td>${fmtTime(d.a)}</td><td>${fmtTime(d.b)}</td><td class="num">${fmtHours(d.h)}</td></tr>`).join('')}</table>` : '<p class="muted">Nothing finished yet today.</p>';
 }
 $('btn-now-refresh').onclick = () => refresh();
+$('now-ready').addEventListener('click', async e => { const b = e.target.closest('[data-schedjob]'); if (!b) return;
+  document.querySelector('#tabs [data-tab="sched"]').click(); $('sched-span').value = 'week'; schedBack = 0; await loadSched(); openShift(null, { job: b.dataset.schedjob, day: today() }); });
 const mapLink = p => p && p.lat ? `<a target="_blank" href="https://maps.google.com/?q=${p.lat},${p.lng}">map</a>` : '<span class="muted">–</span>';
 
 // ---------- shifts ----------
@@ -870,7 +894,9 @@ function renderJobs() {
 $('jobs-q').oninput = renderJobs; $('jobs-hidden').onchange = renderJobs;
 $('btn-zoho-sync').onclick = async () => {
   const b = $('btn-zoho-sync'); b.disabled = true; b.textContent = 'Getting jobs…';
-  try { const r = await fn('zoho-jobs', { code: CODE, action: 'sync' }); toast(`${r.open} open sales orders: ${r.added} new (switched off), ${r.updated} updated, ${r.hidden} closed and switched off`); await refresh(); }
+  try { const r = await fn('zoho-jobs', { code: CODE, action: 'sync' });
+    toast(`${r.open} open sales orders: ${r.added} new, ${r.updated} updated, ${r.hidden} closed and switched off` + (r.stock_error === 'zoho_scope' ? '. Stock check needs Zoho reconnected with the new scope (Settings → Zoho).' : r.stock_error ? '. Stock check failed: ' + r.stock_error : `. ${r.in_stock} job(s) have materials in stock (ticked automatically).`), 8000);
+    await refresh(); }
   catch (e) { toast(e.message); }
   b.disabled = false; b.textContent = 'Get jobs from Zoho';
 };
@@ -895,17 +921,34 @@ $('dj-save').onclick = async () => {
 };
 
 // ---------- job hours & productivity ----------
-let LAB = null, JH = null, jhOpen = null;
-const money = x => '$' + (x || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+let LAB = null, JH = null, jhOpen = null, ALLJ = null, ALLJ_AT = 0;
+const money = x => (x < 0 ? '-$' : '$') + Math.abs(x || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const money0 = x => (x < 0 ? '-$' : '$') + Math.round(Math.abs(x || 0)).toLocaleString('en-US');
 const hrs = x => (x || 0).toFixed(1);
 const pct = x => isFinite(x) ? (x * 100).toFixed(1) + '%' : '—';
 async function loadLabour() { if (!LAB) LAB = await rpc('clock_admin_labour', { p_code: CODE, p_values: null }); return LAB; }
+// all-time hours per job (estimates are for the whole job, not a period); cached for 5 minutes
+async function allJobHours(force) {
+  if (ALLJ && !force && Date.now() - ALLJ_AT < 300000) return ALLJ;
+  await loadLabour();
+  const r = await rpc('clock_admin_data', { p_code: CODE, p_from: '2024-01-01T00:00:00' + TZ_OFFSET, p_to: addDays(today(), 1) + 'T00:00:00' + TZ_OFFSET });
+  ALLJ = new Map(); jobCosting(r, { from: '2024-01-01', to: today() }, LAB, { tech: techName, sub: subName }).forEach(j => { if (j.job_id) ALLJ.set(j.job_id, j); });
+  ALLJ_AT = Date.now(); return ALLJ;
+}
 function jhRange() {
   const k = $('jh-period').value;
   if (k === 'custom') return [$('jh-from').value || today(), $('jh-to').value || today()];
   if (k === 'all') return ['2024-01-01', today()];
   return periodRange(k, today());
 }
+const jobRec = j => j.job_id ? D.jobs.find(x => x.id === j.job_id) : null;
+const estOf = rec => rec && rec.estimate && rec.estimate.sheets ? estimateTotals(rec.estimate.sheets) : null;
+const jobRate = rec => { const c = (rec && rec.calc) || {}, e = estOf(rec); return +c.rate || (e && e.labour_hrs ? e.rate : 0) || +LAB.tech_reg || 0; };
+const labourAt = (j, rate) => j ? j.reg * rate + j.ot * rate * 1.5 : 0;
+const jobValue = rec => { if (!rec) return null; const c = rec.calc || {}, e = estOf(rec); return c.value != null && c.value !== '' ? +c.value : rec.zoho_total != null ? +rec.zoho_total : e ? e.total : null; };
+const matActual = rec => { if (!rec) return null; const c = rec.calc || {}; return c.materials != null && c.materials !== '' ? +c.materials : rec.stock_value != null ? +rec.stock_value : null; };
+const bar = (used, cap) => { const p = cap ? used / cap : 0, c = p > 1 ? '#c0392b' : p > .85 ? '#e67e22' : '#27ae60';
+  return `<div class="hbar" title="${hrs(used)} of ${hrs(cap)} h"><i style="width:${Math.min(100, p * 100)}%;background:${c}"></i></div><small style="color:${c};font-weight:600">${pct(p)}</small>`; };
 async function loadJobHours() {
   $('jh-custom').classList.toggle('hidden', $('jh-period').value !== 'custom');
   const [from, to] = jhRange();
@@ -913,83 +956,134 @@ async function loadJobHours() {
   $('jh-list').innerHTML = '<p class="muted">Loading…</p>'; $('jh-detail').classList.add('hidden'); $('jh-list').classList.remove('hidden');
   try {
     await loadLabour();
-    const r = await rpc('clock_admin_data', { p_code: CODE, p_from: mondayOf(from) + 'T00:00:00' + TZ_OFFSET, p_to: addDays(to, 1) + 'T00:00:00' + TZ_OFFSET });
+    const [r] = await Promise.all([rpc('clock_admin_data', { p_code: CODE, p_from: mondayOf(from) + 'T00:00:00' + TZ_OFFSET, p_to: addDays(to, 1) + 'T00:00:00' + TZ_OFFSET }), allJobHours(true)]);
+    D.jobs = r.jobs;
     JH = { from, to, jobs: jobCosting(r, { from, to }, LAB, { tech: techName, sub: subName }) };
   } catch (e) { $('jh-list').innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
   renderJobList();
 }
-const jobRec = j => j.job_id ? D.jobs.find(x => x.id === j.job_id) : null;
-const jobValue = j => { const r = jobRec(j); return r ? (r.calc && r.calc.value != null ? +r.calc.value : (r.zoho_total != null ? +r.zoho_total : null)) : null; };
 function renderJobList() {
   const q = $('jh-q').value.trim().toLowerCase();
   const list = JH.jobs.filter(j => !q || (j.job + ' ' + ((jobRec(j) || {}).zoho_name || '')).toLowerCase().includes(q));
   const T = k => list.reduce((a, j) => a + j[k], 0);
-  $('jh-list').innerHTML = `<div class="kpis">${[[hrs(T('hours')) + ' h', 'Hours on jobs'], [hrs(T('reg')) + ' h', 'Regular'], [hrs(T('ot')) + ' h', 'Overtime'], [money(T('cost')), 'Labour cost'], [list.filter(j => !j.unallocated).length, 'Jobs worked']]
+  const cost = j => { const rec = jobRec(j); return rec ? labourAt(j, jobRate(rec)) : j.cost; };
+  $('jh-list').innerHTML = `<div class="kpis">${[[hrs(T('hours')) + ' h', 'Hours on jobs'], [hrs(T('reg')) + ' h', 'Regular'], [hrs(T('ot')) + ' h', 'Overtime'], [money0(list.reduce((a, j) => a + cost(j), 0)), 'Labour cost'], [list.filter(j => !j.unallocated).length, 'Jobs worked']]
       .map(([v, l]) => `<div class="kpi"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('')}</div>
-    <div class="card" style="padding:0">${list.length ? `<table class="jt"><tr><th>Job</th><th>Days</th><th>Crew</th><th class="num">Regular h</th><th class="num">Overtime h</th><th class="num">Total h</th><th class="num">Labour cost</th><th class="num">Job value</th><th class="num">Labour %</th><th></th></tr>
-      ${list.map((j, i) => { const v = jobValue(j), rec = jobRec(j); return `<tr class="${j.unallocated ? 'un' : 'click'}" data-jh="${i}">
-        <td class="wrap"><b>${esc(j.job)}</b>${rec && rec.zoho_name && rec.zoho_name !== rec.name ? `<br><small class="muted">${esc(rec.zoho_name)}</small>` : ''}${j.unallocated ? '<br><small class="muted">time that could not be put on a job</small>' : ''}</td>
-        <td>${j.days.size}<br><small class="muted">${fmtDate(j.first + 'T17:00:00Z')}${j.first !== j.last ? ' – ' + fmtDate(j.last + 'T17:00:00Z') : ''}</small></td>
-        <td>${[...j.people.values()].filter(p => p.role === 'Tech').length} tech · ${[...j.people.values()].filter(p => p.role === 'Sub').length} sub</td>
-        <td class="num">${hrs(j.reg)}</td><td class="num ${j.ot > 0 ? 'otc' : ''}">${hrs(j.ot)}</td><td class="num"><b>${hrs(j.hours)}</b></td><td class="num">${money(j.cost)}</td>
-        <td class="num">${v != null ? money(v) : '<span class="muted">—</span>'}</td><td class="num">${v ? pct(j.cost / v) : '—'}</td><td>${j.unallocated ? '' : '›'}</td></tr>`; }).join('')}</table>`
+    <div class="card" style="padding:0">${list.length ? `<table class="jt"><tr><th>Job</th><th>Crew</th><th class="num">Hours<br><small>this period</small></th><th class="num">OT h</th><th class="num">Labour cost</th><th>Hours used<br><small>all time vs cost sheet</small></th><th class="num">Materials</th><th class="num">Job value</th><th class="num">Margin<br><small>so far</small></th><th></th></tr>
+      ${list.map((j, i) => { const rec = jobRec(j), e = estOf(rec), all = rec ? ALLJ.get(rec.id) : null, v = jobValue(rec), m = matActual(rec);
+        const tc = all ? labourAt(all, jobRate(rec)) + (m || 0) + (e ? e.bucking : 0) + (+((rec.calc || {}).other) || 0) : null;
+        return `<tr class="${j.unallocated ? 'un' : 'click'}" data-jh="${i}">
+        <td class="wrap"><b>${esc(j.job)}</b> ${rec && rec.stock_items && rec.stock_items.length ? '<span class="tag stock" title="Materials in stock in Zoho">📦 in stock</span>' : ''}${e ? '<span class="tag est" title="Cost sheet uploaded">📄 cost sheet</span>' : ''}${rec && rec.zoho_name && rec.zoho_name !== rec.name ? `<br><small class="muted">${esc(rec.zoho_name)}</small>` : ''}${j.unallocated ? '<br><small class="muted">time that could not be put on a job</small>' : ''}</td>
+        <td>${[...j.people.values()].filter(p => p.role === 'Tech').length} tech · ${[...j.people.values()].filter(p => p.role === 'Sub').length} sub<br><small class="muted">${j.days.size} day${j.days.size > 1 ? 's' : ''}</small></td>
+        <td class="num"><b>${hrs(j.hours)}</b></td><td class="num ${j.ot > 0 ? 'otc' : ''}">${hrs(j.ot)}</td><td class="num">${money0(cost(j))}</td>
+        <td>${e && e.labour_hrs ? `${bar(all ? all.hours : 0, e.labour_hrs)}<br><small class="muted">${hrs(all ? all.hours : 0)} of ${hrs(e.labour_hrs)} h</small>` : '<small class="muted">no cost sheet</small>'}</td>
+        <td class="num">${m != null ? money0(m) : '<span class="muted">—</span>'}</td>
+        <td class="num">${v != null ? money0(v) : '<span class="muted">—</span>'}</td><td class="num">${v && tc != null ? `<b style="color:${v - tc >= 0 ? 'var(--green)' : '#c0392b'}">${pct((v - tc) / v)}</b>` : '—'}</td><td>${j.unallocated ? '' : '›'}</td></tr>`; }).join('')}</table>`
       : '<p class="muted" style="padding:16px">No job hours in this period.</p>'}</div>
-    <p class="muted">Click a job to see who worked on it, hours by day and its productivity. Overtime is counted per person: hours past ${LAB.ot_week || '—'} h in a week${+LAB.ot_day ? ` or ${LAB.ot_day} h in a day` : ''}. Labour cost uses the standard rates${!(+LAB.tech_reg || +LAB.sub_reg) ? ' (<b>not set yet</b>: click ⚙️ Labour rates)' : ''}. Job value is the Zoho sales order total unless you change it.</p>`;
+    <p class="muted">Click a job to upload its cost sheet and compare the estimate with what actually happened. Labour cost uses each job's own rate from its cost sheet (overtime at 1.5×). Overtime is counted per person: hours past ${LAB.ot_week || '—'} h in a week${+LAB.ot_day ? ` or ${LAB.ot_day} h in a day` : ''}. Materials are the job's stock in Zoho unless you enter them.</p>`;
 }
 $('jh-list').addEventListener('click', e => { const tr = e.target.closest('tr.click'); if (tr) openJobDetail(JH.jobs[Number(tr.dataset.jh)]); });
+let PENDING_EST = null;
 function openJobDetail(j, allTime) {
   jhOpen = j; const rec = jobRec(j), calc = (rec && rec.calc) || {};
+  const all = rec ? (ALLJ.get(rec.id) || j) : j;
   const people = [...j.people.values()].sort((a, b) => a.role.localeCompare(b.role) || b.hours - a.hours);
   const days = [...j.days.values()].sort((a, b) => a.day.localeCompare(b.day));
-  const r0 = { ...LAB, ...(calc.rates || {}) };
   $('jh-list').classList.add('hidden'); $('jh-detail').classList.remove('hidden');
+  const est = rec && rec.estimate, stock = (rec && rec.stock_items) || [];
   $('jh-detail').innerHTML = `
     <div class="bar noprint" style="align-items:center"><button class="btn" id="jd-back">‹ All jobs</button><span style="flex:1"></span>
       ${j.job_id ? `<button class="btn" id="jd-all">${allTime ? 'Showing all time' : 'Show all time on this job'}</button>` : ''}<button class="btn" onclick="window.print()">Print</button></div>
     <div class="card jdhead" id="jd-head" title="Click to close and go back to all jobs"><button class="btn sm" style="float:right" type="button">✕ Close</button><h2 style="margin:0">▾ ${esc(j.job)}</h2>
       <p class="muted" style="margin:4px 0 0">${rec && rec.zoho_name ? esc(rec.zoho_name) + ' · ' : ''}${allTime ? 'All time' : `${fmtDate(JH.from + 'T17:00:00Z')} – ${fmtDate(JH.to + 'T17:00:00Z')}`} · worked ${fmtDate(j.first + 'T17:00:00Z')}${j.first !== j.last ? ' – ' + fmtDate(j.last + 'T17:00:00Z') : ''}</p></div>
-    <div class="kpis">${[[hrs(j.hours) + ' h', 'Total hours'], [hrs(j.reg) + ' h', 'Regular'], [hrs(j.ot) + ' h', 'Overtime'], [money(j.cost), 'Labour cost (standard)'], [j.days.size, 'Days worked'], [people.length, 'People']]
+    ${j.job_id ? `<div class="card" id="jd-est"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h2 style="margin:0;flex:1">Estimate vs actual</h2>
+        <label class="btn pri noprint" style="margin:0">📄 ${est ? 'Replace cost sheet' : 'Upload cost sheet (.xlsx)'}<input type="file" id="jd-file" accept=".xlsx" hidden></label>
+        ${est ? `<button class="btn noprint" id="jd-est-del" type="button">Remove</button>` : ''}</div>
+      ${est ? `<p class="muted" style="margin:4px 0 8px">From <b>${esc(est.file || 'cost sheet')}</b>, uploaded ${fmtDate(est.uploaded)}. Products counted: ${est.sheets.filter(s => s.used).map(s => esc(s.name)).join(', ') || 'none'}. <a href="#" id="jd-est-edit">Change</a></p>` : '<p class="muted">Upload the job\'s cost sheet to compare the estimated hours, labour and materials with what actually happened. Hours below are all time on this job.</p>'}
+      <div id="jd-sheets"></div>
+      <div id="jd-cmp"></div>
+      <div class="rates noprint" style="margin-top:10px">
+        <label>Job value ($)<input type="number" step="0.01" min="0" id="jc-value" value="${calc.value ?? ''}" placeholder="${rec.zoho_total != null ? 'Zoho SO ' + money0(+rec.zoho_total) : ''}"></label>
+        <label>Labour rate ($/h)<input type="number" step="0.01" min="0" id="jc-rate" value="${calc.rate ?? ''}" placeholder="${jobRate({ ...rec, calc: {} }) || ''}"></label>
+        <label>Actual materials ($)<input type="number" step="0.01" min="0" id="jc-mat" value="${calc.materials ?? ''}" placeholder="${rec.stock_value != null ? 'Zoho stock ' + money0(+rec.stock_value) : 'not in stock'}"></label>
+        <label>Other costs ($)<input type="number" step="0.01" min="0" id="jc-other" value="${calc.other ?? ''}"></label>
+        <label>Work complete (%)<input type="number" step="5" min="0" max="100" id="jc-pct" value="${calc.pct ?? ''}" placeholder="e.g. 60"></label>
+      </div>
+      <p class="muted" style="font-size:12px;margin:6px 0">Leave a box empty to use the Zoho figure or the cost sheet. Overtime hours cost 1.5 × the labour rate.</p>
+      <div style="display:flex;gap:8px;justify-content:flex-end" class="noprint"><button class="btn pri" id="jc-save">Save for this job</button></div>
+    </div>` : ''}
+    <div class="kpis">${[[hrs(j.hours) + ' h', 'Hours (' + (allTime ? 'all time' : 'this period') + ')'], [hrs(j.reg) + ' h', 'Regular'], [hrs(j.ot) + ' h', 'Overtime'], [j.days.size, 'Days worked'], [people.length, 'People']]
       .map(([v, l]) => `<div class="kpi"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('')}</div>
     <div class="jgrid">
-      <div class="card"><h2>Who worked on it</h2><table><tr><th>Name</th><th>Role</th><th>Days</th><th class="num">Regular</th><th class="num">OT</th><th class="num">Total</th><th class="num">Cost</th></tr>
-        ${people.map(p => `<tr><td>${esc(p.name)}</td><td>${p.role === 'Sub' ? 'Sub-contractor' : 'Tech'}</td><td>${p.days.size}</td><td class="num">${hrs(p.reg)}</td><td class="num ${p.ot > 0 ? 'otc' : ''}">${hrs(p.ot)}</td><td class="num"><b>${hrs(p.hours)}</b></td><td class="num">${money(p.cost)}</td></tr>`).join('')}</table></div>
-      <div class="card" id="jd-calc"><h2>Productivity calculator</h2>
-        <div class="rates">
-          <label>Job value ($)<input type="number" step="0.01" min="0" id="jc-value" value="${calc.value ?? (rec && rec.zoho_total != null ? rec.zoho_total : '')}"></label>
-          <label>Materials & other costs ($)<input type="number" step="0.01" min="0" id="jc-other" value="${calc.other ?? ''}"></label>
-          <label>Tech regular ($/h)<input type="number" step="0.01" min="0" id="jc-tech_reg" value="${r0.tech_reg}"></label>
-          <label>Tech overtime ($/h)<input type="number" step="0.01" min="0" id="jc-tech_ot" value="${r0.tech_ot}"></label>
-          <label>Sub regular ($/h)<input type="number" step="0.01" min="0" id="jc-sub_reg" value="${r0.sub_reg}"></label>
-          <label>Sub overtime ($/h)<input type="number" step="0.01" min="0" id="jc-sub_ot" value="${r0.sub_ot}"></label>
-        </div>
-        <p class="muted" style="font-size:12px;margin:6px 0">${rec && rec.zoho_total != null ? `Zoho sales order total: ${money(+rec.zoho_total)}. ` : ''}Overtime rate 0 = 1.5 × regular.</p>
-        <div id="jc-out" class="jcout"></div>
-        ${j.job_id ? `<div style="display:flex;gap:8px;justify-content:flex-end" class="noprint"><button class="btn" id="jc-reset">Reset to standard</button><button class="btn pri" id="jc-save">Save for this job</button></div>` : ''}
-      </div>
+      <div class="card"><h2>Who worked on it</h2><table><tr><th>Name</th><th>Role</th><th>Days</th><th class="num">Regular</th><th class="num">OT</th><th class="num">Total</th></tr>
+        ${people.map(p => `<tr><td>${esc(p.name)}</td><td>${p.role === 'Sub' ? 'Sub-contractor' : 'Tech'}</td><td>${p.days.size}</td><td class="num">${hrs(p.reg)}</td><td class="num ${p.ot > 0 ? 'otc' : ''}">${hrs(p.ot)}</td><td class="num"><b>${hrs(p.hours)}</b></td></tr>`).join('')}</table></div>
+      <div class="card"><h2>Materials in stock (Zoho)</h2>${stock.length ? `<table><tr><th>Item</th><th>SKU</th><th class="num">Qty</th><th class="num">Value</th></tr>${stock.map(s => `<tr><td class="wrap">${esc(s.name)}</td><td>${esc(s.sku)}</td><td class="num">${s.qty}</td><td class="num">${s.value != null ? money(s.value) : '—'}</td></tr>`).join('')}</table>
+        <p class="muted" style="font-size:12px">Physical stock whose name or SKU has this job's sales order or quote number. Value = supplier bills in KYD. Checked ${rec.stock_at ? fmtDate(rec.stock_at) + ' ' + fmtTime(rec.stock_at) : '—'}.</p>` : '<p class="muted">No physical stock found in Zoho for this job.</p>'}</div>
     </div>
     <div class="card"><h2>By day</h2><table><tr><th>Date</th><th class="num">Tech h</th><th class="num">Sub h</th><th class="num">Overtime</th><th class="num">Total</th><th>Crew</th></tr>
       ${days.map(d => `<tr><td>${fmtDate(d.day + 'T17:00:00Z')}</td><td class="num">${hrs(d.tech)}</td><td class="num">${hrs(d.sub)}</td><td class="num ${d.ot > 0 ? 'otc' : ''}">${hrs(d.ot)}</td><td class="num"><b>${hrs(d.tech + d.sub)}</b></td><td class="wrap">${esc([...d.people].join(', '))}</td></tr>`).join('')}</table></div>`;
-  const calcNow = () => {
-    const g = k => parseFloat($('jc-' + k).value) || 0, rates = { tech_reg: g('tech_reg'), tech_ot: g('tech_ot'), sub_reg: g('sub_reg'), sub_ot: g('sub_ot') };
-    const lab = jobLabourCost(j, rates), val = g('value'), other = g('other'), cost = lab + other, profit = val - cost;
-    $('jc-out').innerHTML = [[money(lab), 'Labour cost'], [money(cost), 'Total cost'], [val ? money(profit) : '—', 'Gross profit', val ? (profit >= 0 ? 'pos' : 'neg') : ''],
-      [val ? pct(profit / val) : '—', 'Margin', val ? (profit >= 0 ? 'pos' : 'neg') : ''], [val ? pct(lab / val) : '—', 'Labour % of value'],
-      [val && j.hours ? money(val / j.hours) : '—', 'Value per labour hour'], [j.hours ? money(lab / j.hours) : '—', 'Avg labour cost per hour'], [j.hours ? pct(j.ot / j.hours) : '—', 'Overtime share']]
-      .map(([v, l, c]) => `<div class="${c || ''}"><b>${v}</b><span>${l}</span></div>`).join('');
-    return { rates, value: $('jc-value').value === '' ? null : val, other };
+  PENDING_EST = null;
+  const cmp = () => {
+    if (!$('jd-cmp')) return;
+    const g = id => $(id).value === '' ? null : parseFloat($(id).value);
+    const sheets = (PENDING_EST || est || {}).sheets, e = sheets ? estimateTotals(sheets) : null;
+    const rate = g('jc-rate') ?? (e && e.labour_hrs ? e.rate : +LAB.tech_reg || 0);
+    const value = g('jc-value') ?? (rec.zoho_total != null ? +rec.zoho_total : e ? e.total : null);
+    const mat = g('jc-mat') ?? (rec.stock_value != null ? +rec.stock_value : null), other = g('jc-other') || 0;
+    const actLab = labourAt(all, rate), estLab = e ? e.labour : null;
+    const row = (label, est, act, money_, goodLow = true, note = '') => { const d = est != null && act != null ? act - est : null, bad = d != null && (goodLow ? d > 0 : d < 0);
+      const f = x => x == null ? '<span class="muted">—</span>' : money_ ? money(x) : hrs(x) + ' h';
+      return `<tr><td>${label}${note ? `<br><small class="muted">${note}</small>` : ''}</td><td class="num">${f(est)}</td><td class="num">${f(act)}</td><td class="num" style="color:${d == null ? '' : bad ? '#c0392b' : 'var(--green)'}">${d == null ? '' : (d > 0 ? '+' : '') + (money_ ? money(d) : hrs(d) + ' h')}</td></tr>`; };
+    const estCost = e ? e.landed + e.labour + e.bucking : null, actCost = actLab + (mat ?? (e ? e.landed : 0)) + (e ? e.bucking : 0) + other;
+    const estProfit = e ? e.total - estCost : null, actProfit = value != null ? value - actCost : null;
+    const done = g('jc-pct') != null ? Math.min(100, Math.max(0, g('jc-pct'))) / 100 : null;
+    const prod = e && e.labour_hrs && all.hours && done ? e.labour_hrs * done / all.hours : null, proj = done ? all.hours / done : null;
+    $('jd-cmp').innerHTML = `${e && e.labour_hrs ? `<div class="kpis" style="margin-top:10px">
+        <div class="kpi"><div class="v">${hrs(all.hours)} <small style="font-size:15px;color:var(--muted)">/ ${hrs(e.labour_hrs)} h</small></div><div class="l">Hours used of the estimate</div>${bar(all.hours, e.labour_hrs)}</div>
+        <div class="kpi"><div class="v" style="color:${all.hours > e.labour_hrs ? '#c0392b' : ''}">${hrs(e.labour_hrs - all.hours)} h</div><div class="l">${all.hours > e.labour_hrs ? 'Over the estimate' : 'Hours left'}</div></div>
+        <div class="kpi"><div class="v" style="color:${prod == null ? '' : prod >= 1 ? 'var(--green)' : '#c0392b'}">${prod ? pct(prod) : '—'}</div><div class="l">${prod ? `Productivity: ${pct(done)} done in ${hrs(all.hours)} h, the estimate allows ${hrs(e.labour_hrs * done)} h. On this pace it finishes at ${hrs(proj)} h.` : 'Productivity: enter how much of the work is done (%) below'}</div></div>
+        <div class="kpi"><div class="v" style="color:${actProfit == null ? '' : actProfit >= 0 ? 'var(--green)' : '#c0392b'}">${actProfit == null ? '—' : pct(actProfit / value)}</div><div class="l">Margin on actual costs so far (estimate ${estProfit == null ? '—' : pct(estProfit / e.total)})</div></div></div>` : ''}
+      <table class="cmp"><tr><th></th><th class="num">Estimate</th><th class="num">Actual so far</th><th class="num">Difference</th></tr>
+        ${row('Labour hours', e ? e.labour_hrs : null, all.hours, false, true, `${hrs(all.reg)} h regular + ${hrs(all.ot)} h overtime`)}
+        ${row('Labour cost', estLab, actLab, true, true, `at ${money(rate)}/h, overtime ${money(rate * 1.5)}/h`)}
+        ${row('Materials (landed cost)', e ? e.landed : null, mat, true, true, mat == null ? 'not in stock in Zoho yet' : (g('jc-mat') != null ? 'entered by hand' : 'value of the job\'s stock in Zoho'))}
+        ${row('Bucking, screws, consumables', e ? e.bucking : null, e ? e.bucking : null, true)}
+        ${other ? row('Other costs', null, other, true) : ''}
+        ${row('Total cost', estCost, actCost, true)}
+        ${row('Job value', e ? e.total : null, value, true, false, g('jc-value') != null ? 'entered by hand' : rec.zoho_total != null ? 'Zoho sales order total' : 'from the cost sheet')}
+        ${row('Gross profit', estProfit, actProfit, true, false)}</table>`;
   };
-  $('jd-calc').addEventListener('input', calcNow); calcNow();
+  const renderSheets = () => {
+    const src = PENDING_EST; if (!src) { $('jd-sheets').innerHTML = ''; return; }
+    $('jd-sheets').innerHTML = `<div class="sheetpick"><p style="margin:0 0 6px"><b>Tick the products that belong to this job</b> <span class="muted">(unused tabs in the template are left unticked)</span></p>
+      <table><tr><th></th><th>Tab</th><th class="num">Supplier</th><th class="num">Landed materials</th><th class="num">Labour</th><th class="num">Hours</th><th class="num">Extras</th><th class="num">Total</th></tr>
+      ${src.sheets.map((s, i) => `<tr><td><input type="checkbox" data-sh="${i}" ${s.used ? 'checked' : ''}></td><td><b>${esc(s.name)}</b>${s.items.length ? `<br><small class="muted">${esc(s.items.map(x => x.label).join(', '))}</small>` : ''}</td><td class="num">${money0(s.supplier)}</td><td class="num">${money0(s.landed)}</td><td class="num">${money0(s.labour)}</td><td class="num">${hrs(s.labour_hrs)}</td><td class="num">${s.extras.length ? `<span title="${esc(s.extras.map(x => x.label + ' ' + money0(x.amount)).join('\n'))}">${money0(s.extras_total)}</span>` : ''}</td><td class="num"><b>${money0(s.total)}</b></td></tr>`).join('')}</table>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px"><button class="btn" id="jd-sh-cancel" type="button">Cancel</button><button class="btn pri" id="jd-sh-save" type="button">Save cost sheet</button></div></div>`;
+    $('jd-sheets').querySelectorAll('[data-sh]').forEach(c => c.onchange = () => { PENDING_EST.sheets[+c.dataset.sh].used = c.checked; cmp(); });
+    $('jd-sh-cancel').onclick = () => { PENDING_EST = null; renderSheets(); cmp(); };
+    $('jd-sh-save').onclick = async () => {
+      try { await rpc('clock_admin_save_job_estimate', { p_code: CODE, p_id: rec.id, p_estimate: PENDING_EST }); } catch (e) { toast(e.message); return; }
+      rec.estimate = PENDING_EST; toast('Cost sheet saved'); openJobDetail(j, allTime);
+    };
+  };
+  if ($('jd-file')) $('jd-file').onchange = async ev => {
+    const f = ev.target.files[0]; if (!f) return;
+    try { const sheets = parseCostSheet(await readXlsx(await f.arrayBuffer()), f.name);
+      if (!sheets.length) throw new Error('This does not look like an Apex cost sheet (no "Landed KYD" / "PROJECT TOTAL" rows found).');
+      PENDING_EST = { file: f.name, uploaded: new Date().toISOString(), sheets }; renderSheets(); cmp();
+    } catch (e) { toast(e.message === 'not_xlsx' ? 'Please upload an .xlsx file.' : e.message); }
+    ev.target.value = '';
+  };
+  if ($('jd-est-edit')) $('jd-est-edit').onclick = ev => { ev.preventDefault(); PENDING_EST = JSON.parse(JSON.stringify(est)); renderSheets(); };
+  if ($('jd-est-del')) $('jd-est-del').onclick = async () => { if (!confirm('Remove the cost sheet from this job?')) return;
+    try { await rpc('clock_admin_save_job_estimate', { p_code: CODE, p_id: rec.id, p_estimate: null }); } catch (e) { toast(e.message); return; } rec.estimate = null; openJobDetail(j, allTime); };
+  if ($('jd-est')) { $('jd-est').addEventListener('input', e => { if (e.target.matches('#jc-value, #jc-rate, #jc-mat, #jc-other, #jc-pct')) cmp(); }); cmp(); }
   $('jd-head').onclick = () => $('jd-back').click();
-  $('jd-back').onclick = () => { $('jh-detail').classList.add('hidden'); $('jh-list').classList.remove('hidden'); };
-  if ($('jd-all')) $('jd-all').onclick = async () => {
-    try { const r = await rpc('clock_admin_data', { p_code: CODE, p_from: '2024-01-01T00:00:00' + TZ_OFFSET, p_to: addDays(today(), 1) + 'T00:00:00' + TZ_OFFSET });
-      const all = jobCosting(r, { from: '2024-01-01', to: today() }, LAB, { tech: techName, sub: subName }).find(x => x.job_id === j.job_id);
-      if (all) openJobDetail(all, true); } catch (e) { toast(e.message); }
-  };
-  if ($('jc-save')) $('jc-save').onclick = async () => { const c = calcNow();
-    try { await rpc('clock_admin_save_job_calc', { p_code: CODE, p_id: j.job_id, p_calc: c }); if (rec) rec.calc = c; toast('Saved for this job'); } catch (e) { toast(e.message); } };
-  if ($('jc-reset')) $('jc-reset').onclick = async () => {
-    try { await rpc('clock_admin_save_job_calc', { p_code: CODE, p_id: j.job_id, p_calc: {} }); if (rec) rec.calc = null; openJobDetail(j, allTime); toast('Back to standard rates and the Zoho total'); } catch (e) { toast(e.message); } };
+  $('jd-back').onclick = () => { $('jh-detail').classList.add('hidden'); $('jh-list').classList.remove('hidden'); renderJobList(); };
+  if ($('jd-all')) $('jd-all').onclick = () => { if (ALLJ.get(j.job_id)) openJobDetail(ALLJ.get(j.job_id), true); };
+  if ($('jc-save')) $('jc-save').onclick = async () => {
+    const g = id => $(id).value === '' ? null : parseFloat($(id).value), c = { value: g('jc-value'), rate: g('jc-rate'), materials: g('jc-mat'), other: g('jc-other'), pct: g('jc-pct') };
+    try { await rpc('clock_admin_save_job_calc', { p_code: CODE, p_id: j.job_id, p_calc: c }); rec.calc = c; toast('Saved for this job'); } catch (e) { toast(e.message); } };
   window.scrollTo(0, 0);
 }
 $('jh-period').onchange = loadJobHours; $('jh-from').onchange = loadJobHours; $('jh-to').onchange = loadJobHours;
@@ -998,7 +1092,7 @@ $('jh-rates-btn').onclick = async () => { await loadLabour(); ['tech_reg', 'tech
 $('lr-cancel').onclick = () => $('jh-rates').classList.add('hidden');
 $('lr-save').onclick = async () => {
   const v = {}; ['tech_reg', 'tech_ot', 'sub_reg', 'sub_ot', 'ot_week', 'ot_day'].forEach(k => v[k] = String(parseFloat($('lr-' + k).value) || 0));
-  try { LAB = await rpc('clock_admin_labour', { p_code: CODE, p_values: v }); toast('Labour rates saved'); $('jh-rates').classList.add('hidden'); loadJobHours(); } catch (e) { toast(e.message); }
+  try { LAB = await rpc('clock_admin_labour', { p_code: CODE, p_values: v }); toast('Saved'); $('jh-rates').classList.add('hidden'); loadJobHours(); } catch (e) { toast(e.message); }
 };
 $('jh-csv').onclick = () => JH && download(`job-hours_${JH.from}_${JH.to}.csv`, [['Job', 'Zoho', 'First day', 'Last day', 'Days', 'Regular h', 'Overtime h', 'Total h', 'Labour cost', 'Job value']]
   .concat(JH.jobs.map(j => { const r = jobRec(j) || {}; return [j.job, r.zoho_name || '', j.first, j.last, j.days.size, j.reg.toFixed(2), j.ot.toFixed(2), j.hours.toFixed(2), j.cost.toFixed(2), jobValue(j) ?? '']; })));
@@ -1032,6 +1126,16 @@ async function loadSched() {
     SCHED = { days, month: M, shifts: r.shifts.filter(s => { const d = caymanDay(s.starts_at); return d >= days[0] && d <= days[days.length - 1]; }) };
   } catch (e) { toast(e.message); return; }
   renderSched();
+  if (!ALLJ || Date.now() - ALLJ_AT > 300000) allJobHours().then(() => SCHED && renderSched()).catch(() => {});
+}
+// jobs whose worked + still-scheduled hours go past the cost sheet estimate
+function overJobs() {
+  const out = new Map(); if (!ALLJ || !SCHED) return out; const now = Date.now();
+  for (const rec of D.jobs) { const e = estOf(rec); if (!e || !e.labour_hrs) continue;
+    const worked = ALLJ.get(rec.id) ? ALLJ.get(rec.id).hours : 0, planned = SCHED.shifts.filter(s => s.job_id === rec.id && new Date(s.ends_at) > now)
+      .reduce((a, s) => a + shiftHours({ ...s, starts_at: Math.max(new Date(s.starts_at), now) }) * Math.max(1, (s.tech_id ? 1 : 0) + s.sub_ids.length), 0);
+    if (worked + planned > e.labour_hrs) out.set(rec.id, { est: e.labour_hrs, worked, planned }); }
+  return out;
 }
 function fillFilters() {
   const keep = new Set([...document.querySelectorAll('.f-job:not(:checked)')].map(i => i.value));
@@ -1048,7 +1152,9 @@ function filterShifts(list) {
   const off = new Set([...document.querySelectorAll('.f-job:not(:checked)')].map(i => i.value)), drafts = $('f-drafts').checked;
   return list.filter(s => !off.has(String(s.job_id || 0)) && (!drafts || !s.published));
 }
+let OVER = new Map();
 function renderSched() {
+  OVER = overJobs();
   if (SCHED.month) return renderMonth();
   const lc = x => String(x || "").toLowerCase(); fillFilters(); const { days } = SCHED, shifts = filterShifts(SCHED.shifts), asJobs = $("sched-as").value === "jobs", q = lc($("sched-q").value).trim(), hide = $('sched-hide').checked;
   $('sched-label').textContent = `${fmtDate(days[0] + 'T17:00:00Z')} – ${fmtDate(days[6] + 'T17:00:00Z')}`;
@@ -1060,8 +1166,9 @@ function renderSched() {
     const who = ctx === 'sub' ? (s.tech ? 'with ' + s.tech : '') : ctx === 'job' ? [s.tech, ...s.subs].filter(Boolean).join(', ') || 'Open shift'
       : (s.subs.length ? `+${s.subs.length} sub${s.subs.length > 1 ? 's' : ''}: ${s.subs.join(', ')}` : '');
     const jobTxt = s.job ? (D.jobs.find(j => j.id === s.job_id) || {}).name || s.job : '';
-    return `<div class="sh ${s.published ? '' : 'draft'}" style="--c:${shiftColor(s)}" draggable="true" data-shiftedit="${s.id}" data-from="${ctx}" title="${esc([shortTime(s.starts_at) + '–' + shortTime(s.ends_at), s.job, who, s.break_min ? s.break_min + ' min break' : '', s.note].filter(Boolean).join('\n'))}">
-      <b>${shortTime(s.starts_at)}–${shortTime(s.ends_at)}</b>${s.published ? '' : ' <small>· draft</small>'}
+    const ov = OVER.get(s.job_id);
+    return `<div class="sh ${s.published ? '' : 'draft'}" style="--c:${shiftColor(s)}" draggable="true" data-shiftedit="${s.id}" data-from="${ctx}" title="${esc([ov ? `⚠️ Over the cost sheet: ${hrs(ov.worked + ov.planned)} h worked + scheduled of ${hrs(ov.est)} h` : '', shortTime(s.starts_at) + '–' + shortTime(s.ends_at), s.job, who, s.break_min ? s.break_min + ' min break' : '', s.note].filter(Boolean).join('\n'))}">
+      <b>${ov ? '⚠️ ' : ''}${shortTime(s.starts_at)}–${shortTime(s.ends_at)}</b>${s.published ? '' : ' <small>· draft</small>'}
       ${ctx !== 'job' && jobTxt ? `<span class="l">${esc(jobTxt)}</span>` : ''}${who ? `<span class="l">${esc(who)}</span>` : ''}${s.note ? `<span class="l">📝 ${esc(s.note.split('\n')[0])}</span>` : ''}
       <span class="acts"><button type="button" data-dup="${s.id}" title="Duplicate">⧉</button><button type="button" data-del="${s.id}" title="Delete">✕</button></span></div>`;
   };
@@ -1109,7 +1216,7 @@ function renderMonth() {
   const ini = n => String(n || '').split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
   const chip = s => { const jobTxt = s.job ? (D.jobs.find(j => j.id === s.job_id) || {}).name || s.job : 'No job';
     const who = s.tech ? ini(s.tech) + (s.subs.length ? ` +${s.subs.length}` : '') : 'Open';
-    return `<div class="mchip ${s.published ? '' : 'draft'}" style="--c:${shiftColor(s)}" data-shiftedit="${s.id}" title="${esc([shortTime(s.starts_at) + '–' + shortTime(s.ends_at), s.job, [s.tech, ...s.subs].filter(Boolean).join(', ') || 'Open shift', s.note].filter(Boolean).join('\n'))}"><b>${shortTime(s.starts_at)}</b> ${esc(jobTxt)} <i>${esc(who)}</i></div>`; };
+    return `<div class="mchip ${s.published ? '' : 'draft'}" style="--c:${shiftColor(s)}" data-shiftedit="${s.id}" title="${esc([OVER.get(s.job_id) ? '⚠️ Over the cost sheet hours' : '', shortTime(s.starts_at) + '–' + shortTime(s.ends_at), s.job, [s.tech, ...s.subs].filter(Boolean).join(', ') || 'Open shift', s.note].filter(Boolean).join('\n'))}"><b>${OVER.get(s.job_id) ? '⚠️' : ''}${shortTime(s.starts_at)}</b> ${esc(jobTxt)} <i>${esc(who)}</i></div>`; };
   const MAX = 4;
   const cells = days.map(d => { const mine = shifts.filter(s => caymanDay(s.starts_at) === d), people = mine.reduce((a, s) => a + (s.tech_id ? 1 : 0) + s.sub_ids.length, 0);
     const out = d < M.first || d > M.last, dn = +d.slice(8);
@@ -1146,12 +1253,37 @@ function openShift(s, preset) {
   $('ds-repeat').innerHTML = [...Array(7)].map((_, i) => addDays(mondayOf($('ds-date').value), i)).map(d => `<label style="display:flex;gap:4px;align-items:center;color:inherit"><input type="checkbox" value="${d}">${fmtDate(d + 'T17:00:00Z').split(',')[0]}</label>`).join('');
   $('ds-astpl').checked = false; $('ds-astpl-wrap').classList.remove('hidden'); $('ds-tpl-wrap').classList.remove('hidden');
   renderTiles(); loadTemplates();
-  $('dlg-shift').showModal();
+  $('dlg-shift').showModal(); renderBudget();
 }
 const shiftArgs = s => ({ p_code: CODE, p_id: s.id, p_tech: s.tech_id || null, p_job: s.job_id || null, p_start: s.starts_at, p_end: s.ends_at,
   p_note: s.note || '', p_subs: s.sub_ids, p_delete: false, p_break: s.break_min || 0, p_color: s.color || '' });
+// ---- labour budget check (cost sheet hours vs worked + scheduled + this shift)
+function shiftBudget() {
+  const id = Number($('ds-job').value), rec = id && D.jobs.find(j => j.id === id), e = estOf(rec);
+  if (!e || !e.labour_hrs || !LAB) return null;
+  const worked = ALLJ && ALLJ.get(id) ? ALLJ.get(id).hours : 0, now = Date.now();
+  const planned = (SCHED ? SCHED.shifts : []).filter(s => s.job_id === id && s.id !== editingShift && new Date(s.ends_at) > now)
+    .reduce((a, s) => a + shiftHours({ ...s, starts_at: Math.max(new Date(s.starts_at), now) }) * Math.max(1, (s.tech_id ? 1 : 0) + s.sub_ids.length), 0);
+  const [sh, sm] = $('ds-start').value.split(':').map(Number), [eh, em] = $('ds-end').value.split(':').map(Number);
+  let len = (eh * 60 + em - sh * 60 - sm) / 60; if (len <= 0) len += 24; len = Math.max(0, len - Number($('ds-break').value) / 60);
+  const ppl = Math.max(1, $('ds-techs').querySelectorAll('input:checked').length + $('ds-subs').querySelectorAll('input:checked').length);
+  const days = editingShift ? 1 : 1 + [...$('ds-repeat').querySelectorAll('input:checked')].filter(i => i.value !== $('ds-date').value).length;
+  const mine = len * ppl * days, total = worked + planned + mine;
+  return { est: e.labour_hrs, worked, planned, mine, total, over: total - e.labour_hrs };
+}
+function renderBudget() {
+  const b = shiftBudget(), el = $('ds-budget');
+  if (!b) { el.classList.add('hidden'); if (!ALLJ) allJobHours().then(() => $('dlg-shift').open && renderBudget()).catch(() => {}); return; }
+  const p = b.total / b.est, cls = b.over > 0 ? 'over' : p > .85 ? 'near' : 'ok';
+  el.className = 'budget ' + cls;
+  el.innerHTML = `<b>${b.over > 0 ? '⚠️ Over the estimated labour hours' : p > .85 ? '⚠️ Close to the estimated labour hours' : '📄 Labour hours from the cost sheet'}</b><br>
+    ${hrs(b.est)} h estimated · ${hrs(b.worked)} h worked · ${hrs(b.planned)} h already scheduled · this shift ${hrs(b.mine)} h → <b>${hrs(b.total)} h</b> ${b.over > 0 ? `(<b>${hrs(b.over)} h over</b>)` : `(${hrs(-b.over)} h left)`}`;
+}
+['ds-job', 'ds-start', 'ds-end', 'ds-break', 'ds-date'].forEach(id => $(id).addEventListener('change', renderBudget));
+['ds-techs', 'ds-subs', 'ds-repeat'].forEach(id => $(id).addEventListener('change', renderBudget));
 async function saveShift(del, dup) {
   if (del && !confirm('Delete this shift?')) return;
+  if (!del) { const b = shiftBudget(); if (b && b.over > 0 && !confirm(`This job will be ${hrs(b.over)} h over its estimated labour hours (${hrs(b.total)} h of ${hrs(b.est)} h, counting hours worked and already scheduled). Save the shift anyway?`)) return; }
   const st = $('ds-start').value, en = $('ds-end').value;
   const subs = [...$('ds-subs').querySelectorAll('input:checked')].map(i => Number(i.value));
   const dates = [$('ds-date').value, ...(editingShift ? [] : [...$('ds-repeat').querySelectorAll('input:checked')].map(i => i.value).filter(d => d !== $('ds-date').value))];
