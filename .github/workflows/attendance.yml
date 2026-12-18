@@ -18,3 +18,16 @@ jobs:
       - run: |
           python -m http.server 8034 --bind 127.0.0.1 &
           python tests/browser.py
+  schedule-sql:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: |
+          sudo systemctl start postgresql
+          sudo -u postgres createdb clock_test
+          sed '/^\\ir /{ r supabase/migrations/202612180004_clock_schedule.sql
+          d
+          }' tests/schedule.sql | sudo -u postgres psql clock_test -v ON_ERROR_STOP=1
