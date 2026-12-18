@@ -20,7 +20,7 @@ def handle(route):
  if url.endswith('clock_review'):
   args=route.request.post_data_json
   data['events'].insert(0,dict(id=1,role=args['p_kind'],person=args['p_person'],workday=args['p_day'],action=args['p_action'],stamp=hour(9)))
- if url.endswith('clock_staff_event'):resp=dict(at=hour(16),since=hour(7),daily_break=60,name='Alex',job='Warehouse',tech='Alex')
+ if url.endswith(('clock_staff_event','clock_submit_event')):resp=dict(at=hour(16),since=hour(7),daily_break=60,name='Alex',job='Warehouse',tech='Alex')
  route.fulfill(json=resp,headers={'Access-Control-Allow-Origin':'*'})
 with sync_playwright() as p:
  browser=p.chromium.launch(channel='chrome')
@@ -116,3 +116,37 @@ with sync_playwright() as p:
  page.wait_for_selector('#cadence')
  assert not errors
  print('Job performance, schedule and exports passed')
+ who='tech'
+ page.set_viewport_size({'width':390,'height':844})
+ page.goto('http://127.0.0.1:8034/')
+ page.wait_for_selector('#me-name')
+ page.evaluate("navigator.serviceWorker.ready.then(()=>true)")
+ page.wait_for_function("!!navigator.serviceWorker.controller")
+ page.context.set_offline(True)
+ page.unroute('**/*',handle)
+ page.route('https://**/*',lambda route:route.abort())
+ page.reload()
+ page.wait_for_selector('#retryClock')
+ page.click('[data-tab=sched]')
+ assert 'Warehouse' in page.inner_text('#sched-list')
+ page.click('[data-tab=clock]')
+ page.click('#v-clock [data-job="3"]')
+ page.click('#btn-start')
+ page.wait_for_selector('#s-done')
+ assert 'Pending sync' in page.inner_text('#s-done')
+ page.reload()
+ page.wait_for_selector('#elapsed')
+ pending=page.evaluate("JSON.parse(localStorage[Object.keys(localStorage).find(k=>k.startsWith('apex.op.'))])")
+ assert pending['data']['action']=='start'
+ sent=[]
+ def online(route):
+  if route.request.url.endswith('clock_submit_event') and route.request.method=='POST':
+   sent.append(route.request.post_data_json)
+   return route.fulfill(json=dict(pending=True,at=pending['at']),headers={'Access-Control-Allow-Origin':'*'})
+  handle(route)
+ page.route('**/*',online)
+ page.context.set_offline(False)
+ page.wait_for_function("document.querySelector('#mobileStatus').textContent.includes('office review')")
+ assert len(sent)==1 and sent[0]['p_operation']==pending['id'] and sent[0]['p_at']==pending['at'] and sent[0]['p_delayed']
+ assert not errors
+ print('Offline shell, schedule, punch, reload, timestamp and sync passed')

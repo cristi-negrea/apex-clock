@@ -134,6 +134,7 @@
 
   <!-- Signed in -->
   <section id="s-app" class="hidden">
+    <div id="mobileStatus" role="status" style="color:#96510b"></div><div id="staffAlerts" role="status"></div><details class="muted"><summary>App & alerts</summary><button class="link" id="addApp">Install Apex Clock</button><div id="deviceNote"></div>In-app alerts on this device<br><label><input type="checkbox" data-alert="schedule"> Schedule</label> <label><input type="checkbox" data-alert="attendance"> Attendance</label> <label><input type="checkbox" data-alert="correction"> Corrections</label></details>
     <div class="who"><h1 id="me-name"></h1><button class="link" data-act="signout">Sign out</button></div>
 
     <!-- CLOCK tab -->
@@ -228,7 +229,7 @@
 
 <script src="common.js"></script>
 <script src="report.js"></script>
-<script src="attendance.js"></script>
+<script src="attendance.js"></script><script src="offline.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const TOK_KEY = 'apexclock_token';
@@ -287,6 +288,7 @@ async function signIn(pin, newPin) {
   } catch (e) { showErr('pin-err', e.message); if (!$('s-pin').classList.contains('hidden')) validatePin(); else { openPin(); showErr('pin-err', e.message); } }
 }
 async function signOut() {
+  clockMobile.clear();
   const t = localStorage.getItem(TOK_KEY); localStorage.removeItem(TOK_KEY);
   if (t) rpc('clock_logout', { p_token: t }).catch(() => {});
   ME = null; monthMode=false; weekBack=0; tab='clock'; await signInStart();
@@ -294,7 +296,7 @@ async function signOut() {
 
 // ---------- signed in ----------
 async function loadMe() {
-  try { ME = await rpc('clock_staff_sheet', { p_token: localStorage.getItem(TOK_KEY) }); }
+  try { ME = await clockMobile.read(localStorage.getItem(TOK_KEY)); }
   catch (e) {
     if (e.code === 'signed_out') { localStorage.removeItem(TOK_KEY); return signInStart(); }
     show('loading'); $('loading').textContent = e.message; return;
@@ -407,10 +409,12 @@ function done(color, title, at, detail) {
 const first = () => ME.name.split(' ')[0];
 const tok = () => localStorage.getItem(TOK_KEY);
 
+function pendingDone(r){done('var(--amber)',r.local?'Pending sync':'Pending office review',r.at,r.local?'Saved on this device. Reopen Apex Clock online to sync.':'Sent to the office for review.')}
 function subPunch(kind) {
   act($(kind === 'in' ? 'btn-sub-in' : 'btn-sub-out'), async () => {
-    const r = await rpc('clock_staff_event', { p_token: tok(), p_action: kind, p_tech: kind === 'in' ? pick.tech : null,
+    const r = await clockMobile.submit({ p_token: tok(), p_action: kind, p_tech: kind === 'in' ? pick.tech : null,
       p_review: kind==='out' && $('sub-review').checked, p_note: $(kind === 'in' ? 'sub-in-note' : 'sub-out-note').value });
+    if(r.pending)return pendingDone(r);
     if (kind === 'in') done('var(--green)', `Clocked IN, ${first()}`, r.at, `Working with ${r.tech}. Remember to clock out at the end of the shift.`);
     else done('var(--red)', `Clocked OUT, ${first()}`, r.at, `Shift with ${r.tech}: ${fmtTime(r.since)} – ${fmtTime(r.at)}. Daily lunch ${r.daily_break} min.`);
   });
@@ -419,8 +423,9 @@ function techPunch(action) {
   const btn = $({ start: 'btn-start', switch: 'btn-switch', end: 'btn-end' }[action]);
   act(btn, async () => {
     const typed = action === 'end' ? '' : $(action + '-newjob').value.trim();
-    const r = await rpc('clock_staff_event', { p_token: tok(), p_action: action, p_job: typed ? null : (pick.job || null), p_job_name: typed || null,
+    const r = await clockMobile.submit({ p_token: tok(), p_action: action, p_job: typed ? null : (pick.job || null), p_job_name: typed || null,
       p_review: action==='end' && $('tech-review').checked, p_note: action === 'start' ? $('start-note').value : action === 'end' ? $('end-note').value : null });
+    if(r.pending)return pendingDone(r);
     if (action === 'start') done('var(--green)', `Started ${r.job}`, r.at, `Your sub-contractors' time now goes to this job. Switch job when you move.`);
     else if (action === 'switch') done('var(--blue)', `Now on ${r.job}`, r.at, `${r.prev_job}: ${fmtTime(r.prev_since)} – ${fmtTime(r.at)}.`);
     else done('var(--red)', `Day ended, ${first()}`, r.at, `Last job ${r.job}: ${fmtTime(r.since)} – ${fmtTime(r.at)}. Daily lunch ${r.daily_break} min.`);
@@ -544,7 +549,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) { hiddenAt = Date.now(); return; }
   if (Date.now() - hiddenAt > 120000 && ME && $('s-done').classList.contains('hidden')) loadMe();
 });
-boot();
+clockMobile.init();boot();
 </script>
 </body>
 </html>

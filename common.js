@@ -41,8 +41,9 @@ const jobLabel = (name, so) => name ? (so && !String(name).startsWith(so) ? `${n
 async function fn(name, args = {}) {
   let res;
   try {
-    res = await fetch(`${SB_URL}/functions/v1/${name}`, { method: 'POST', headers: { 'apikey': SB_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(args) });
-  } catch (e) { throw new Error('No connection. Check your signal and try again.'); }
+    res = await fetch(`${SB_URL}/functions/v1/${name}`, { method: 'POST', headers: { 'apikey': SB_KEY, 'Content-Type': 'application/json' }, signal: ['clock_staff_sheet','clock_submit_event'].includes(fn)&&AbortSignal.timeout ? AbortSignal.timeout(12000) : undefined,
+      body: JSON.stringify(args) });
+  } catch (e) { throw Object.assign(new Error('No connection. Check your signal and try again.'),{retryable:true}); }
   const body = await res.json().catch(() => null);
   if (body && body.error) { const err = new Error((ERRORS[body.error] || body.error) + (body.detail ? ` (${body.detail})` : '')); err.code = body.error; throw err; }
   if (!res.ok) throw new Error('Something went wrong. Try again.');
@@ -60,6 +61,7 @@ async function rpc(fn, args = {}) {
     throw new Error('No connection. Check your signal and try again.');
   }
   const body = await res.json().catch(() => null);
+  if (res.status>=500||res.status===408||res.status===429||(!body&&res.ok&&fn==='clock_submit_event')) throw Object.assign(new Error('No confirmation. Try again.'),{retryable:true});
   if (!res.ok) {
     const code = body && body.message;
     throw new Error(ERRORS[code] || (code ? code : 'Something went wrong. Try again.'));

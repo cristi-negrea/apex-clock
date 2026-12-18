@@ -521,7 +521,7 @@ async function refresh() {
   const from=CUR_TAB==='sheets'?sheetStart:f,to=CUR_TAB==='sheets'?addDays(sheetStart,6):t;
   try { await load(from<mondayOf(td)?from:mondayOf(td),to>td?to:td); }
   catch (e) { toast(e.message); if (e.code === 'bad_code') { sessionStorage.removeItem('apexclock_admin'); location.reload(); } return; }
-  fillSelects(); renderAll();
+  fillSelects(); renderAll(); if(CUR_TAB==="now")document.dispatchEvent(new Event("clockRefresh"));
 }
 function fillSelects() {
   const keep = [$('f-tech').value, $('f-sub').value];
@@ -1605,5 +1605,5 @@ $('btn-mail-test').onclick = async () => {
   b.disabled = false; b.textContent = "Send this week's email now";
 };
 </script>
-<script src="attendance.js"></script><script src="office.js"></script><script src="workbook.js"></script><script src="budget.js"></script><script src="performance.js"></script><script>if(CODE)login(CODE);</script></body>
+<script src="attendance.js"></script><script src="office.js"></script><script src="workbook.js"></script><script src="budget.js"></script><script src="performance.js"></script><script src="inbox.js"></script><script>if(CODE)login(CODE);</script></body>
 </html>
