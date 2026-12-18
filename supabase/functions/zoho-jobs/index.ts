@@ -42,7 +42,7 @@ Deno.serve(async (req) => {
       const t = await token({ grant_type: "refresh_token", refresh_token: refresh });
       if (!t.access_token) return out({ error: "zoho_token_failed", detail: t.error ?? null });
       const api = t.api_domain ?? "https://www.zohoapis.com";
-      const jobs: { zoho_id: string; number: string; name: string }[] = [];
+      const jobs: { zoho_id: string; number: string; name: string; total: number | null }[] = [];
       for (let page = 1; page <= 20; page++) {
         const r = await fetch(`${api}/books/v3/salesorders?organization_id=${ORG}&filter_by=Status.Open&per_page=200&page=${page}`,
           { headers: { Authorization: `Zoho-oauthtoken ${t.access_token}` } });
@@ -50,7 +50,7 @@ Deno.serve(async (req) => {
         if (d.code !== 0) return out({ error: "zoho_api_failed", detail: d.message ?? null });
         for (const so of d.salesorders ?? []) {
           const name = [clean(so.salesorder_number), clean(so.customer_name), clean(so.reference_number)].filter(Boolean).join(" · ");
-          jobs.push({ zoho_id: String(so.salesorder_id), number: clean(so.salesorder_number), name });
+          jobs.push({ zoho_id: String(so.salesorder_id), number: clean(so.salesorder_number), name, total: typeof so.total === "number" ? so.total : null });
         }
         if (!d.page_context?.has_more_page) break;
       }

@@ -239,4 +239,53 @@ function hoursReport(data, opts, names) {
   return { rows, byPerson, byJob, jobs, tech: sum(rows.filter(r => r.role === 'Tech'), r => r.hours), sub: sum(rows.filter(r => r.role === 'Sub'), r => r.hours) };
 }
 
-if (typeof module !== 'undefined') module.exports = { buildShifts, techSummary, readCSV, toCSV, caymanMs, guessColumns, wiwBlocks, matchJobs, norm, techEntries, appBlocks, periodRange, hoursReport };
+// ---------- job costing: regular vs overtime hours per job ----------
+// data: { tech_time, punches } covering whole weeks around [from, to]
+// labour: { tech_reg, tech_ot, sub_reg, sub_ot, ot_week, ot_day } (ot rate 0 -> 1.5 x regular)
+function mondayOf(ymd) { const d = new Date(ymd + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7); return d.toISOString().slice(0, 10); }
+function otRate(l, role) { const r = role === 'Tech' ? l.tech_reg : l.sub_reg, o = role === 'Tech' ? l.tech_ot : l.sub_ot; return +o || (+r || 0) * 1.5; }
+function regRate(l, role) { return +(role === 'Tech' ? l.tech_reg : l.sub_reg) || 0; }
+function jobCosting(data, opts, labour, names) {
+  const { from, to } = opts, W = +labour.ot_week || 0, DAY = +labour.ot_day || 0;
+  const segs = [], jobIdByLabel = new Map();
+  techEntries(data.tech_time).forEach(e => {
+    const job = jobLabel(e.job, e.job_so); if (e.job_id) jobIdByLabel.set(job, e.job_id);
+    if (e.net != null && e.net > 0) segs.push({ pid: 'tech:' + e.tech_id, role: 'Tech', name: names.tech(e.tech_id), day: e.day, startMs: e.startMs, hours: e.net, job });
+  });
+  matchJobs(buildShifts(data.punches), appBlocks(data.tech_time), id => String(id)).forEach(l => {
+    if (l.hours == null || l.hours <= 0) return;
+    segs.push({ pid: 'sub:' + l.shift.sub_id, role: 'Sub', name: names.sub(l.shift.sub_id), day: l.shift.day, startMs: l.shift.inMs, hours: l.hours, job: l.job, tech: names.tech(l.shift.tech_id) });
+  });
+  // overtime: per person, in time order, hours past the weekly or daily limit
+  const byP = new Map(); segs.forEach(x => { if (!byP.has(x.pid)) byP.set(x.pid, []); byP.get(x.pid).push(x); });
+  for (const list of byP.values()) {
+    list.sort((a, b) => a.startMs - b.startMs);
+    const wk = new Map(), dy = new Map();
+    for (const x of list) {
+      const w = mondayOf(x.day), wc = wk.get(w) || 0, dc = dy.get(x.day) || 0;
+      const otW = W > 0 ? Math.max(0, wc + x.hours - Math.max(wc, W)) : 0;
+      const otD = DAY > 0 ? Math.max(0, dc + x.hours - Math.max(dc, DAY)) : 0;
+      x.ot = Math.min(x.hours, Math.max(otW, otD)); x.reg = x.hours - x.ot;
+      wk.set(w, wc + x.hours); dy.set(x.day, dc + x.hours);
+    }
+  }
+  const inP = segs.filter(x => x.day >= from && x.day <= to);
+  const jobs = new Map();
+  for (const x of inP) {
+    if (!jobs.has(x.job)) jobs.set(x.job, { job: x.job, job_id: jobIdByLabel.get(x.job) || null, unallocated: x.job.startsWith('—'), reg: 0, ot: 0, hours: 0, cost: 0, people: new Map(), days: new Map(), first: x.day, last: x.day, segs: [] });
+    const j = jobs.get(x.job), c = x.reg * regRate(labour, x.role) + x.ot * otRate(labour, x.role);
+    j.reg += x.reg; j.ot += x.ot; j.hours += x.hours; j.cost += c; j.segs.push(x);
+    if (x.day < j.first) j.first = x.day; if (x.day > j.last) j.last = x.day;
+    if (!j.people.has(x.pid)) j.people.set(x.pid, { pid: x.pid, name: x.name, role: x.role, reg: 0, ot: 0, hours: 0, cost: 0, days: new Set() });
+    const p = j.people.get(x.pid); p.reg += x.reg; p.ot += x.ot; p.hours += x.hours; p.cost += c; p.days.add(x.day);
+    if (!j.days.has(x.day)) j.days.set(x.day, { day: x.day, tech: 0, sub: 0, ot: 0, people: new Set() });
+    const d = j.days.get(x.day); d[x.role === 'Tech' ? 'tech' : 'sub'] += x.hours; d.ot += x.ot; d.people.add(x.name);
+  }
+  return [...jobs.values()].sort((a, b) => (a.unallocated - b.unallocated) || b.hours - a.hours);
+}
+// Labour cost of a job with given rates (for the productivity calculator)
+function jobLabourCost(j, rates) {
+  let c = 0; for (const p of j.people.values()) c += p.reg * regRate(rates, p.role) + p.ot * otRate(rates, p.role); return c;
+}
+
+if (typeof module !== 'undefined') module.exports = { mondayOf, jobCosting, jobLabourCost, buildShifts, techSummary, readCSV, toCSV, caymanMs, guessColumns, wiwBlocks, matchJobs, norm, techEntries, appBlocks, periodRange, hoursReport };
