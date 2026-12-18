@@ -1,0 +1,90 @@
+from playwright.sync_api import sync_playwright
+from datetime import datetime,timezone,timedelta
+
+day=str(datetime.now(timezone(timedelta(hours=-5))).date())
+def hour(h):return day+'T%02d:00:00-05:00'%h
+t=dict(id=1,name='Alex Example',active=True,has_pin=True)
+s=dict(t,id=2,name='Jamie Test')
+job=dict(id=3,name='Warehouse',active=True,stock_items=[])
+shift=dict(id=10,starts_at=hour(7),ends_at=hour(16),tech_id=1,job_id=3,job=job['name'],tech=t['name'],sub_ids=[2],subs=[s['name']],published=True,break_min=60)
+entry=dict(id=10,tech_id=1,start_at=hour(7),end_at=hour(16),job_id=3,job=job['name'],break_min=60)
+punches=[dict(id=i,tech_id=1,sub_id=2,kind=k,at=hour(h),break_min=b) for i,k,h,b in [(1,'in',7,0),(2,'out',16,60)]]
+data=dict(techs=[t],subs=[s],shifts=[shift],punches=punches,tech_time=[entry],open_tech_time=[],events=[],jobs=[job])
+who='tech'
+def handle(route):
+ url=route.request.url
+ if url.startswith('http://127.0.0.1:'):return route.continue_()
+ resp={}
+ if url.endswith('clock_staff_sheet'):resp=dict(data,**(t if who=='tech' else s),kind=who,entries=[entry],requests=[],crew=[],tech_names={'1':t['name']})
+ if url.endswith('clock_admin_data') or url.endswith('clock_office_sheet'):resp=data
+ if url.endswith('clock_review'):
+  args=route.request.post_data_json
+  data['events'].insert(0,dict(id=1,role=args['p_kind'],person=args['p_person'],workday=args['p_day'],action=args['p_action'],stamp=hour(9)))
+ if url.endswith('clock_staff_event'):resp=dict(at=hour(16),since=hour(7),daily_break=60,name='Alex',job='Warehouse',tech='Alex')
+ route.fulfill(json=resp,headers={'Access-Control-Allow-Origin':'*'})
+with sync_playwright() as p:
+ browser=p.chromium.launch(channel='chrome')
+ page=browser.new_page(viewport={'width':390,'height':844})
+ page.set_default_timeout(6000)
+ page.route('**/*',handle)
+ errors=[]
+ page.on('pageerror',lambda e:(print('ERROR',e),errors.append(e)))
+ page.add_init_script("localStorage.apexclock_token='test';sessionStorage.apexclock_admin='fake'")
+ for who in ['tech','sub']:
+  page.goto('http://127.0.0.1:8034/index.html')
+  page.click('[data-tab=hours]')
+  print(who,page.inner_text('#week-total'),page.evaluate("document.documentElement.scrollWidth"))
+  assert '8h 00m' in page.inner_text('#week-total')
+  if who=='tech':
+   page.click('[data-range=month]')
+   assert page.locator('.daily').count()==int(day[-2:])
+   assert page.locator('.daily').first.locator('[data-request]').get_attribute('data-request')==day
+   assert page.locator('.daily').last.locator('[data-request]').get_attribute('data-request')==day[:-2]+'01'
+   assert '8h 00m' in page.inner_text('#week-total')
+   assert page.locator('[data-week="-1"]').is_hidden()
+   page.click('[data-range=week]')
+   assert page.locator('.daily').count()==7
+  else:
+   assert page.locator('[data-range=month]').is_hidden()
+  page.locator('.daily').filter(has_text='8h 00m').first.locator('summary').click()
+  assert page.evaluate('document.documentElement.scrollWidth')<=390
+  page.once('dialog',lambda d:d.accept('Please review my start'))
+  with page.expect_request('**/clock_staff_event') as req:
+   page.locator('.daily[open] .request').click()
+  assert req.value.post_data_json['p_action']=='request'
+  page.wait_for_selector('.daily[open]',state='hidden')
+  page.click('[data-week="-1"]')
+  page.click('[data-tab=clock]')
+  if who=='tech':
+   entry['end_at']=None;page.reload();page.wait_for_selector('#elapsed');page.click('[data-act=show-end]');page.click('#btn-end');page.wait_for_selector('#s-done');entry['end_at']=hour(16)
+ page.set_viewport_size({'width':1360,'height':850})
+ page.goto('http://127.0.0.1:8034/admin.html')
+ page.wait_for_selector('#now-kpis .kpi')
+ page.click('[data-tab=sheets]')
+ page.wait_for_selector('tr[data-openperson]')
+ print(page.inner_text('#sheet-body')[:220])
+ page.click('tr[data-openperson="tech:1"]')
+ page.locator('#sheet-body [data-ttedit]').first.click()
+ page.keyboard.press('Escape')
+ page.click('[data-decision=approve]')
+ page.wait_for_selector('button:has-text("Approved")')
+ page.locator('#sheet-body [data-ttedit]').first.click()
+ page.fill('#dt-reason','Time checked')
+ page.click('#dt-save')
+ page.wait_for_selector('button:has-text("Approve attendance")')
+ assert not page.locator('[data-decision=approve]').is_disabled()
+ page.click('button[data-openperson="sub:2"]')
+ page.click('#sheet-body [data-edit="1"]')
+ page.keyboard.press('Escape')
+ page.click('[data-backlist]')
+ entry['end_at']=None
+ page.click('[data-weekmove="0"]')
+ page.wait_for_selector('tr[data-openperson="tech:1"] .other')
+ page.click('tr[data-openperson="tech:1"]')
+ assert page.locator('[data-decision=approve]').is_disabled()
+ entry['end_at']=hour(16)
+ for tab in ['sched','now','people','reports','sheets']:
+  page.click('[data-tab='+tab+']')
+  page.wait_for_timeout(140)
+ assert not errors
+ print('smoke passed')

@@ -1,0 +1,20 @@
+name: Attendance checks
+on:
+  push:
+    branches: [clock-timesheets-review]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  attendance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: node tests/attendance.test.js
+      - run: python -m pip install playwright==1.52.0
+      - run: |
+          python -m http.server 8034 --bind 127.0.0.1 &
+          python tests/browser.py

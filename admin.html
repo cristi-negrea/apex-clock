@@ -155,6 +155,13 @@
   @media print { .sh { color:#000; background:#fff !important; border:1px solid #999; } .sh .acts, .sg td .plus { display:none !important; } }
   @media print { header, .noprint, .toast { display:none !important; } body { background:#fff; } .card { border:0; padding:0; } main { padding:0; } }
   .help { background:#eaf4fb; border:1px solid #cbe3f3; border-radius:10px; padding:10px 12px; margin-bottom:12px; }
+.reviewline{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:12px}
+.reviewline span,.reviewline b{flex:1}.sheetday td{background:#edf3f8;font-weight:600}
+#sheet-body td{font-variant-numeric:tabular-nums;padding:8px 10px}
+#sheet-body .issue{color:#975718;background:#fffaed}tr[data-openperson],summary{cursor:pointer}
+tr[data-openperson]:hover td{background:#f0f7fd}button:disabled{opacity:.55;cursor:default}
+.personlink{background:none;border:0;color:#15618a;cursor:pointer;font:inherit;font-weight:600;padding:2px}
+nav button.on{color:var(--navy);background:white}
 </style>
 </head>
 <body>
@@ -170,24 +177,28 @@
 <header>
   <b>Apex Clock · Admin</b>
   <nav id="tabs">
-    <button data-tab="now" class="on">Who's in now</button>
+    <button data-tab="now" class="on">Today</button>
     <button data-tab="sched">Schedule</button>
-    <button data-tab="shifts">Sub shifts</button>
-    <button data-tab="techtime">Tech time</button>
-    <button data-tab="match">Job hours</button>
+    <button data-tab="sheets">Timesheets</button><button class="hidden" data-tab="shifts">Sub shifts</button>
+    <button class="hidden" data-tab="techtime">Tech time</button>
+    <button data-tab="match">Jobs</button>
     <button data-tab="reports">Reports</button>
-    <button data-tab="people">Staff &amp; Jobs Setup</button>
+    <button data-tab="people">People &amp; setup</button>
     <button data-tab="settings">Settings</button>
   </nav>
   <div class="right"><button class="btn sm" id="btn-logout">Sign out</button></div>
 </header>
 <main>
-  <!-- NOW -->
+  <section id="t-sheets" class="hidden">
+  <div class="reviewline"><div class="row"><button class="btn" aria-label="Previous week" data-weekmove="-1">‹</button><b id="sheet-period"></b><button class="btn" aria-label="Next week" data-weekmove="1">›</button><button class="btn" data-weekmove="0">This week</button></div>
+  <div class="row"><button class="btn" data-ledger="techtime">Tech entries</button><button class="btn" data-ledger="shifts">Sub punches</button></div></div>
+  <div id="sheet-filters" class="reviewline"><input type="search" id="sheet-search" placeholder="Search employees" aria-label="Search employees"><select id="sheet-filter" aria-label="Attendance filter"><option value="">All employees</option><option value="tech">Technicians</option><option value="sub">Subcontractors</option><option value="issues">Requires attention</option><option value="approved">Approved</option></select></div>
+  <div id="sheet-body"></div></section>
   <section id="t-now">
     <div class="sbar"><div class="sgrp"><b class="slabel" id="now-label"></b><span class="muted" id="now-upd" style="font-size:12px"></span></div>
       <div class="sgrp" style="margin-left:auto"><button class="btn" id="btn-now-refresh">↻ Refresh</button><button class="btn" onclick="window.print()">Print</button></div></div>
     <div class="kpis" id="now-kpis"></div>
-    <div id="now-alerts"></div>
+    <div id="attendance-alerts"></div><div id="now-alerts"></div>
     <div class="card" id="now-ready-card"><h2>📦 Ready to schedule: materials in stock</h2><div id="now-ready"></div></div>
     <h2 style="margin:6px 0 10px">Today's jobs</h2>
     <div id="now-jobs" class="jgrid2"></div>
@@ -363,7 +374,6 @@
   <section id="t-settings" class="hidden">
     <div class="card form" style="max-width:480px">
       <h2>Settings</h2>
-      <label style="display:flex;gap:8px;align-items:center;color:inherit;font-size:14px"><input type="checkbox" id="s-gps"> Record phone location (GPS) with each punch</label>
       <label>New admin code (6+ digits, leave empty to keep)<input type="password" id="s-code" inputmode="numeric"></label>
       <div class="row"><button class="btn pri" id="btn-settings">Save settings</button></div>
       <h2 style="margin-top:14px">Zoho Books</h2>
@@ -403,7 +413,7 @@
   <label>Tech<select id="dp-tech"></select></label>
   <label>Type<select id="dp-kind"><option value="in">Clock in</option><option value="out">Clock out</option></select></label>
   <div style="display:flex;gap:8px"><label style="flex:1">Date<input type="date" id="dp-date"></label><label style="flex:1">Time (Cayman)<input type="time" id="dp-time"></label></div>
-  <label>Unpaid break (minutes, on the clock-out)<input type="number" id="dp-break" min="0" max="240" step="5"></label>
+  <input type="hidden" id="dp-break"><label>Reason for correction<input id="dp-reason" maxlength="300" placeholder="Required for the attendance history"></label>
   <label>Note<input type="text" id="dp-note"></label>
   <div class="row"><button class="btn dan" type="button" id="dp-del">Delete</button><span style="flex:1"></span><button class="btn" value="cancel">Cancel</button><button class="btn pri" type="button" id="dp-save">Save</button></div>
 </form></dialog>
@@ -425,7 +435,7 @@
   <label>Tech<select id="dt-tech"></select></label>
   <label>Job<select id="dt-job"></select></label>
   <div style="display:flex;gap:8px"><label style="flex:1">Date<input type="date" id="dt-date"></label><label style="flex:1">Start<input type="time" id="dt-start"></label><label style="flex:1">End (empty = still on job)<input type="time" id="dt-end"></label></div>
-  <label>Unpaid break (minutes)<input type="number" id="dt-break" min="0" max="240" step="5"></label>
+  <input type="hidden" id="dt-break"><label>Reason for correction<input id="dt-reason" maxlength="300" placeholder="Required for the attendance history"></label>
   <label>Note<input type="text" id="dt-note"></label>
   <div class="row"><button class="btn dan" type="button" id="dt-del">Delete</button><span style="flex:1"></span><button class="btn" value="cancel">Cancel</button><button class="btn pri" type="button" id="dt-save">Save</button></div>
 </form></dialog>
@@ -437,7 +447,7 @@
     <div id="ds-tiles" class="tiles"></div>
     <button class="btn sm" type="button" id="ds-newtpl" style="margin-top:6px">+ New template</button></div>
   <div style="display:flex;gap:8px"><label style="flex:1">Date<input type="date" id="ds-date"></label><label style="flex:1">Start<input type="time" id="ds-start"></label><label style="flex:1">End<input type="time" id="ds-end"></label></div>
-  <div style="display:flex;gap:8px"><label style="flex:1">Unpaid break<select id="ds-break"><option value="0">None</option><option value="15">15 min</option><option value="30">30 min</option><option value="45">45 min</option><option value="60">60 min</option></select></label>
+  <div style="display:flex;gap:8px"><label style="flex:1">Unpaid break<select disabled id="ds-break"><option value="0">None</option><option value="15">15 min</option><option value="30">30 min</option><option value="45">45 min</option><option value="60">60 min</option></select></label>
     <label style="flex:1">Colour<select id="ds-color"></select></label></div>
   <label>Job (optional)<select id="ds-job"></select></label>
   <div id="ds-budget" class="hidden"></div>
@@ -454,7 +464,7 @@
 <dialog id="dlg-tpl"><form class="form" method="dialog">
   <h2 id="tp-title">Shift template</h2>
   <div style="display:flex;gap:8px"><label style="flex:1">Start<input type="time" id="tp-start"></label><label style="flex:1">End<input type="time" id="tp-end"></label></div>
-  <div style="display:flex;gap:8px"><label style="flex:1">Unpaid break<select id="tp-break"><option value="0">None</option><option value="15">15 min</option><option value="30">30 min</option><option value="45">45 min</option><option value="60">60 min</option></select></label>
+  <div style="display:flex;gap:8px"><label style="flex:1">Unpaid break<select disabled id="tp-break"><option value="0">None</option><option value="15">15 min</option><option value="30">30 min</option><option value="45">45 min</option><option value="60">60 min</option></select></label>
     <label style="flex:1">Colour<select id="tp-color"></select></label></div>
   <label>Job (optional, can be changed when you use it)<select id="tp-job"></select></label>
   <label>Work to do / notes (optional)<textarea id="tp-note" rows="2" maxlength="1000"></textarea></label>
@@ -501,13 +511,14 @@ $('btn-logout').onclick = () => { sessionStorage.removeItem('apexclock_admin'); 
 
 // ---------- data ----------
 async function load(fromYmd, toYmd) {
-  const r = await rpc('clock_admin_data', { p_code: CODE, p_from: fromYmd + 'T00:00:00' + TZ_OFFSET, p_to: addDays(toYmd, 1) + 'T00:00:00' + TZ_OFFSET });
-  D = r; $('s-gps').checked = r.capture_gps;
+  const r = await rpc('clock_office_sheet', { p_code: CODE, p_from: fromYmd + 'T00:00:00' + TZ_OFFSET, p_to: addDays(toYmd, 1) + 'T00:00:00' + TZ_OFFSET });
+  D = r;
   return r;
 }
 async function refresh() {
   const f = $('f-from').value, t = $('f-to').value, td = today();
-  try { await load(f < td ? f : td, t > td ? t : td); }
+  const from=CUR_TAB==='sheets'?sheetStart:f,to=CUR_TAB==='sheets'?addDays(sheetStart,6):t;
+  try { await load(from<mondayOf(td)?from:mondayOf(td),to>td?to:td); }
   catch (e) { toast(e.message); if (e.code === 'bad_code') { sessionStorage.removeItem('apexclock_admin'); location.reload(); } return; }
   fillSelects(); renderAll();
 }
@@ -530,7 +541,7 @@ function filteredShifts() {
   const f = $('f-from').value, t = $('f-to').value, tech = $('f-tech').value, sub = $('f-sub').value, only = $('f-issues').checked, q = lcq();
   const list = buildShifts(D.punches).filter(s => s.day >= f && s.day <= t && (!tech || s.tech_id == tech) && (!sub || s.sub_id == sub)
     && (!only || s.flags.some(x => x !== 'Edited')));
-  SUBJOBS = new Map(); matchJobs(list, appBlocks(D.tech_time), id => String(id)).forEach(l => { if (!SUBJOBS.has(l.shift)) SUBJOBS.set(l.shift, []); SUBJOBS.get(l.shift).push(l); });
+  SUBJOBS = new Map(); matchJobs(list, appBlocks(D.tech_time), id => String(id), D.shifts).forEach(l => { if (!SUBJOBS.has(l.shift)) SUBJOBS.set(l.shift, []); SUBJOBS.get(l.shift).push(l); });
   return list.filter(s => !q || [subName(s.sub_id), techName(s.tech_id), ...(SUBJOBS.get(s) || []).map(l => l.job)].join(' ').toLowerCase().includes(q));
 }
 // ---------- period bar (Sub shifts + Tech time) ----------
@@ -574,7 +585,7 @@ function renderPerKpis() {
   }
 }
 const dayHead = (day, n, h, cols, what) => `<tr class="dayh"><td colspan="${cols}">${fmtDate(day + 'T17:00:00Z')}<span>${n} ${what} · ${h.toFixed(2)} h</span></td></tr>`;
-function renderAll() { fillReportSelects(); SHIFTS = filteredShifts(); TT = filteredTechTime(); renderNow(); renderShifts(); renderTech(); renderTechTime(); renderPeople(); renderPerKpis(); }
+function renderAll() { fillReportSelects(); SHIFTS = filteredShifts(); TT = filteredTechTime(); renderNow(); renderShifts(); renderTech(); renderTechTime(); renderPeople(); renderPerKpis(); renderOffice(); }
 const jobName = id => (D.jobs.find(j => j.id === id) || {}).name || '?';
 
 // ---------- now ----------
@@ -644,17 +655,17 @@ function renderNow() {
   if (unschedT.length || unschedS.length) alerts.push(`Working but not on today's schedule: ${[...unschedT.map(t => `<span data-who="tech:${t.tech_id}">${esc(techName(t.tech_id))}</span> (${esc(t.job)})`), ...unschedS.map(s => `<span data-who="sub:${s.sub_id}">${esc(subName(s.sub_id))}</span> (with ${esc(techName(s.tech_id))})`)].join(', ')}.`);
   if (missing) alerts.push(`<b>${missing}</b> sub-contractor shift${missing > 1 ? 's are' : ' is'} missing a clock-in or clock-out. <a href="#" data-go="missing">Fix ${missing > 1 ? 'them' : 'it'} on Sub shifts ›</a>`);
   $('now-alerts').innerHTML = alerts.length ? `<div class="card" style="border-left:4px solid #e67e22;padding:10px 14px">${alerts.map(a => `<div style="margin:3px 0">⚠️ ${a}</div>`).join('')}</div>` : '';
-  const hrsToday = techE.reduce((a, e) => a + (e.net || 0), 0) + subSh.reduce((a, s) => a + (s.net ?? (s.inMs && !s.outMs ? (nowMs - s.inMs) / 3.6e6 : 0)), 0);
+  const hrsToday = techE.reduce((a, e) => a + (e.net || 0), 0) + subSh.reduce((a, s) => a + (s.net || 0), 0);
   $('now-kpis').innerHTML = [
     [groups.size, 'Jobs scheduled today', '', 'now-jobs'], [`${techsOn.length}<small style="font-size:14px;color:var(--muted)"> / ${schedTechs.size}</small>`, 'Techs on a job now / scheduled', '', 'now-techs'],
     [`${openSubs.length}<small style="font-size:14px;color:var(--muted)"> / ${schedSubs.size}</small>`, 'Subs clocked in now / scheduled', '', 'now-table'],
-    [late, 'Late / not in yet', late ? '#c0392b' : '', 'late'], [hrsToday.toFixed(1) + ' h', 'Hours worked today so far', '', 'now-done'], [missing, 'Missing punches', missing ? '#c0392b' : '', 'missing']
+    [late, 'Late / not in yet', late ? '#c0392b' : '', 'late'], [hrsToday.toFixed(1) + ' h', 'Completed hours today', '', 'now-done'], [missing, 'Missing punches', missing ? '#c0392b' : '', 'missing']
   ].map(([v, l, c, go]) => `<div class="kpi go" data-go="${go}" title="Click to see them"><div class="v" ${c ? `style="color:${c}"` : ''}>${v}</div><div class="l">${l}</div></div>`).join('');
-  $('now-techs').innerHTML = techsOn.length ? `<table><tr><th>Tech</th><th>Job</th><th>Since</th><th>Time so far</th><th>Sub-contractors with them</th><th>Location</th></tr>` +
-    techsOn.sort((a, b) => techName(a.tech_id).localeCompare(techName(b.tech_id))).map(t => `<tr><td><b data-who="tech:${t.tech_id}">${esc(techName(t.tech_id))}</b></td><td>${esc(t.job)}</td><td>${fmtDate(t.start_at)} ${fmtTime(t.start_at)}</td><td>${fmtDur(nowMs - new Date(t.start_at))}</td><td class="wrap">${esc(openSubs.filter(s => s.tech_id === t.tech_id).map(s => subName(s.sub_id)).join(', ')) || '<span class="muted">—</span>'}</td><td>${mapLink(t)}</td></tr>`).join('') + '</table>'
+  $('now-techs').innerHTML = techsOn.length ? `<table><tr><th>Tech</th><th>Job</th><th>Since</th><th>Time so far</th><th>Sub-contractors with them</th></tr>` +
+    techsOn.sort((a, b) => techName(a.tech_id).localeCompare(techName(b.tech_id))).map(t => `<tr><td><b data-who="tech:${t.tech_id}">${esc(techName(t.tech_id))}</b></td><td>${esc(t.job)}</td><td>${fmtDate(t.start_at)} ${fmtTime(t.start_at)}</td><td>${fmtDur(nowMs - new Date(t.start_at))}</td><td class="wrap">${esc(openSubs.filter(s => s.tech_id === t.tech_id).map(s => subName(s.sub_id)).join(', ')) || '<span class="muted">—</span>'}</td></tr>`).join('') + '</table>'
     : '<p class="muted">No tech is on a job.</p>';
-  $('now-table').innerHTML = openSubs.length ? `<table><tr><th>Sub-contractor</th><th>Tech</th><th>Job (tech's current job)</th><th>Since</th><th>Time so far</th><th>Location</th><th>Note</th></tr>` +
-    openSubs.map(s => { const o = techsOn.find(t => t.tech_id === s.tech_id); return `<tr><td><b data-who="sub:${s.sub_id}">${esc(subName(s.sub_id))}</b></td><td><span data-who="tech:${s.tech_id}">${esc(techName(s.tech_id))}</span></td><td>${o ? esc(o.job) : '<span class="st other">Tech not on a job</span>'}</td><td>${fmtDate(s.inMs)} ${fmtTime(s.inMs)}</td><td>${fmtDur(nowMs - s.inMs)}</td><td>${mapLink(s.in)}</td><td class="wrap">${esc(s.note)}</td></tr>`; }).join('') + '</table>'
+  $('now-table').innerHTML = openSubs.length ? `<table><tr><th>Sub-contractor</th><th>Tech</th><th>Job (tech's current job)</th><th>Since</th><th>Time so far</th><th>Note</th></tr>` +
+    openSubs.map(s => { const o = techsOn.find(t => t.tech_id === s.tech_id); return `<tr><td><b data-who="sub:${s.sub_id}">${esc(subName(s.sub_id))}</b></td><td><span data-who="tech:${s.tech_id}">${esc(techName(s.tech_id))}</span></td><td>${o ? esc(o.job) : '<span class="st other">Tech not on a job</span>'}</td><td>${fmtDate(s.inMs)} ${fmtTime(s.inMs)}</td><td>${fmtDur(nowMs - s.inMs)}</td><td class="wrap">${esc(s.note)}</td></tr>`; }).join('') + '</table>'
     : '<p class="muted">Nobody is clocked in.</p>';
   const done = [...techE.filter(e => e.endMs).map(e => ({ pid: 'tech:' + e.tech_id, who: techName(e.tech_id), role: 'Tech', job: jobLabel(e.job, e.job_so), a: e.startMs, b: e.endMs, h: e.net })),
     ...subSh.filter(s => s.outMs && s.inMs).map(s => ({ pid: 'sub:' + s.sub_id, who: subName(s.sub_id), role: 'Sub-contractor', job: 'with ' + techName(s.tech_id), a: s.inMs, b: s.outMs, h: s.net }))].sort((x, y) => x.a - y.a);
@@ -721,24 +732,23 @@ document.addEventListener('click', async e => {
 ['dlg-punch', 'dlg-tt'].forEach(id => { const d = $(id); if (d) d.addEventListener('close', () => { if (NOWST && $('dlg-who').open) $('dlg-who').close(); }); });
 $('now-ready').addEventListener('click', async e => { const b = e.target.closest('[data-schedjob]'); if (!b) return;
   document.querySelector('#tabs [data-tab="sched"]').click(); $('sched-span').value = 'week'; schedBack = 0; await loadSched(); openShift(null, { job: b.dataset.schedjob, day: today() }); });
-const mapLink = p => p && p.lat ? `<a target="_blank" href="https://maps.google.com/?q=${p.lat},${p.lng}">map</a>` : '<span class="muted">–</span>';
 
 // ---------- shifts ----------
 function renderShifts() {
   if (!SHIFTS.length) { $('shifts-table').innerHTML = '<p class="muted">No sub-contractor shifts for these dates.</p>'; return; }
   let tot = 0;
   let lastDay = null;
-  $('shifts-table').innerHTML = `<table><tr><th>Sub-contractor</th><th>With tech</th><th>Job</th><th>In</th><th>Out</th><th class="num">Break</th><th class="num">Paid hrs</th><th>Problems</th><th>GPS</th><th>Note</th><th></th></tr>` +
+  $('shifts-table').innerHTML = `<table><tr><th>Sub-contractor</th><th>With tech</th><th>Job</th><th>In</th><th>Out</th><th class="num">Break</th><th class="num">Worked hrs</th><th>Problems</th><th>Note</th><th></th></tr>` +
     SHIFTS.map(s => { tot += s.net || 0; const jl = (SUBJOBS.get(s) || []).filter(l => l.hours != null);
-      let hd = ''; if (s.day !== lastDay) { lastDay = s.day; const ds = SHIFTS.filter(x => x.day === s.day); hd = dayHead(s.day, ds.length, ds.reduce((a, x) => a + (x.net || 0), 0), 11, ds.length > 1 ? 'shifts' : 'shift'); }
+      let hd = ''; if (s.day !== lastDay) { lastDay = s.day; const ds = SHIFTS.filter(x => x.day === s.day); hd = dayHead(s.day, ds.length, ds.reduce((a, x) => a + (x.net || 0), 0), 10, ds.length > 1 ? 'shifts' : 'shift'); }
       return `${hd}<tr><td><b>${esc(subName(s.sub_id))}</b></td><td>${esc(techName(s.tech_id))}</td>
       <td class="wrap">${jl.length ? jl.map(l => `${esc(l.job)}${jl.length > 1 ? ` <small class="muted">${fmtHours(l.hours)} h</small>` : ''}`).join('<br>') : '<span class="muted">—</span>'}</td>
       <td>${s.in ? `<a href="#" data-edit="${s.in.id}">${fmtTime(s.inMs)}</a>` : '<span class="muted">—</span>'}</td>
       <td>${s.out ? `<a href="#" data-edit="${s.out.id}">${fmtTime(s.outMs)}</a>` : '<span class="muted">—</span>'}</td>
       <td class="num">${s.out ? s.breakMin + 'm' : ''}</td><td class="num">${fmtHours(s.net)}</td><td>${flagsHtml(s.flags)}</td>
-      <td>${mapLink(s.in)} ${s.out ? mapLink(s.out) : ''}</td><td class="wrap">${esc(s.note)}</td>
+      <td class="wrap">${esc(s.note)}</td>
       <td>${!s.out ? `<button class="btn sm" data-fix="out" data-sub="${s.sub_id}" data-tech="${s.tech_id}" data-day="${s.day}">Add out</button>` : ''}${!s.in ? `<button class="btn sm" data-fix="in" data-sub="${s.sub_id}" data-tech="${s.tech_id}" data-day="${s.day}">Add in</button>` : ''}</td></tr>`; }).join('') +
-    `<tr class="tot"><td colspan="6">Total (${SHIFTS.length} shifts)</td><td class="num">${tot.toFixed(2)}</td><td colspan="4"></td></tr></table>
+    `<tr class="tot"><td colspan="6">Total (${SHIFTS.length} shifts)</td><td class="num">${tot.toFixed(2)}</td><td colspan="3"></td></tr></table>
     <p class="muted">Click a time to correct it. Edited punches are marked "Edited". The job comes from what their tech was clocked into at the time.</p>`;
 }
 $('btn-csv-shifts').onclick = () => download(`sub-shifts_${$('f-from').value}_${$('f-to').value}.csv`,
@@ -786,7 +796,7 @@ $('btn-run').onclick = async () => {
   const from = caymanDay(Math.min(...blocks.map(b => b.startMs))), to = caymanDay(Math.max(...blocks.map(b => b.startMs)));
   try { await load(from, to); } catch (e) { toast(e.message); return; }
   const shifts = buildShifts(D.punches).filter(s => s.day >= from && s.day <= to);
-  const lines = matchJobs(shifts, blocks, id => norm(techName(id)));
+  const lines = matchJobs(shifts, blocks, id => norm(techName(id)), D.shifts);
   const byJob = new Map();
   lines.forEach(l => { if (l.hours != null) byJob.set(l.job, (byJob.get(l.job) || 0) + l.hours); });
   const jobRows = [...byJob].sort((a, b) => a[0].localeCompare(b[0]));
@@ -840,14 +850,14 @@ function openPunch(p, preset) {
   $('dp-kind').value = src.kind || 'in';
   $('dp-date').value = p ? caymanDay(p.at) : (src.day || today());
   $('dp-time').value = p ? new Date(p.at).toLocaleTimeString('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }) : (src.kind === 'out' ? '16:00' : '07:00');
-  $('dp-break').value = src.break_min || 0; $('dp-note').value = (p && p.note) || '';
+  $('dp-reason').value=''; $('dp-break').value = src.break_min || 0; $('dp-note').value = (p && p.note) || '';
   $('dlg-punch').showModal();
 }
 async function savePunch(del) {
   if (del && !confirm('Delete this punch? This cannot be undone.')) return;
   try {
-    await rpc('clock_admin_save_punch', { p_code: CODE, p_id: editing, p_sub: Number($('dp-sub').value), p_tech: Number($('dp-tech').value), p_kind: $('dp-kind').value,
-      p_at: `${$('dp-date').value}T${$('dp-time').value}:00${TZ_OFFSET}`, p_break: Number($('dp-break').value || 0), p_note: $('dp-note').value, p_delete: !!del });
+    await rpc('clock_review',{p_code:CODE,p_action:del?'delete':'save',p_kind:'sub',p_person:+$('dp-sub').value,p_day:$('dp-date').value,p_reason:$('dp-reason').value,
+      p_record:{id:editing,tech:+$('dp-tech').value,kind:$('dp-kind').value,start:$('dp-date').value+'T'+$('dp-time').value+':00'+TZ_OFFSET,note:$('dp-note').value}}); ALLJ=null;
   } catch (e) { toast(e.message); return; }
   $('dlg-punch').close(); toast(del ? 'Deleted' : 'Saved'); refresh();
 }
@@ -857,7 +867,7 @@ $('btn-add').onclick = () => openPunch(null);
 // ---------- settings ----------
 $('btn-settings').onclick = async () => {
   const nc = $('s-code').value.trim();
-  try { await rpc('clock_admin_settings', { p_code: CODE, p_capture_gps: $('s-gps').checked, p_new_code: nc || null }); }
+  try { await rpc('clock_admin_settings', { p_code: CODE, p_capture_gps: false, p_new_code: nc || null }); }
   catch (e) { toast(e.message); return; }
   if (nc) { CODE = nc; sessionStorage.setItem('apexclock_admin', nc); $('s-code').value = ''; }
   toast('Settings saved');
@@ -879,6 +889,7 @@ document.addEventListener('click', e => {
     CUR_TAB = b.dataset.tab;
     const tb = $('timebar'), sec = $('t-' + CUR_TAB), per = CUR_TAB === 'shifts' || CUR_TAB === 'techtime';
     tb.classList.toggle('hidden', !per); if (per) { sec.prepend(tb); $('f-sub').classList.toggle('hidden', CUR_TAB !== 'shifts'); renderPerKpis(); }
+    if (['sheets','now','techtime','shifts'].includes(CUR_TAB)) refresh();
     if (b.dataset.tab === 'sched') loadSched();
     if (b.dataset.tab === 'match') loadJobHours();
     if (b.dataset.tab === 'settings') loadMail();
@@ -910,14 +921,14 @@ function renderTechTime() {
   if (!TT.length) { $('tt-table').innerHTML = '<p class="muted">No tech time for these dates.</p>'; return; }
   let tot = 0;
   let lastDay = null;
-  $('tt-table').innerHTML = `<table><tr><th>Tech</th><th>Job</th><th>Sub-contractors with them</th><th>Start</th><th>End</th><th class="num">Break</th><th class="num">Hours</th><th>Problems</th><th>GPS</th><th>Note</th></tr>` +
+  $('tt-table').innerHTML = `<table><tr><th>Tech</th><th>Job</th><th>Sub-contractors with them</th><th>Start</th><th>End</th><th class="num">Break</th><th class="num">Hours</th><th>Problems</th><th>Note</th></tr>` +
     TT.map(e => { tot += e.endMs ? e.net : 0;
-      let hd = ''; if (e.day !== lastDay) { lastDay = e.day; const ds = TT.filter(x => x.day === e.day); hd = dayHead(e.day, new Set(ds.map(x => x.tech_id)).size, ds.reduce((a, x) => a + (x.net || 0), 0), 10, new Set(ds.map(x => x.tech_id)).size > 1 ? 'techs' : 'tech'); }
+      let hd = ''; if (e.day !== lastDay) { lastDay = e.day; const ds = TT.filter(x => x.day === e.day); hd = dayHead(e.day, new Set(ds.map(x => x.tech_id)).size, ds.reduce((a, x) => a + (x.net || 0), 0), 9, new Set(ds.map(x => x.tech_id)).size > 1 ? 'techs' : 'tech'); }
       return `${hd}<tr><td><b>${esc(techName(e.tech_id))}</b></td><td class="wrap">${esc(jobLabel(e.job, e.job_so))}</td><td class="wrap">${esc(subsWith(e).join(', ')) || '<span class="muted">—</span>'}</td>
       <td><a href="#" data-ttedit="${e.id}">${fmtTime(e.startMs)}</a></td><td>${e.endMs ? `<a href="#" data-ttedit="${e.id}">${fmtTime(e.endMs)}</a>` : `<a href="#" data-ttedit="${e.id}" class="muted">—</a>`}</td>
       <td class="num">${e.breakMin ? e.breakMin + 'm' : ''}</td><td class="num">${fmtHours(e.net)}</td><td>${flagsHtml(e.flags)}</td>
-      <td>${mapLink(e)} ${e.end_lat ? mapLink({ lat: e.end_lat, lng: e.end_lng }) : ''}</td><td class="wrap">${esc(e.note)}</td></tr>`; }).join('') +
-    `<tr class="tot"><td colspan="6">Total (finished entries)</td><td class="num">${tot.toFixed(2)}</td><td colspan="3"></td></tr></table>
+      <td class="wrap">${esc(e.note)}</td></tr>`; }).join('') +
+    `<tr class="tot"><td colspan="6">Total (finished entries)</td><td class="num">${tot.toFixed(2)}</td><td colspan="2"></td></tr></table>
     <p class="muted">Click a time to correct it.</p>`;
 }
 $('btn-csv-tt').onclick = () => download(`tech-time_${$('f-from').value}_${$('f-to').value}.csv`,
@@ -933,7 +944,7 @@ function openTT(e) {
   $('dt-date').value = e ? caymanDay(e.start_at) : today();
   $('dt-start').value = e ? hm(e.start_at) : '07:00';
   $('dt-end').value = e ? (e.end_at ? hm(e.end_at) : '') : '16:00';
-  $('dt-break').value = e ? e.break_min : 0; $('dt-note').value = (e && e.note) || '';
+  $('dt-reason').value=''; $('dt-break').value = e ? e.break_min : 0; $('dt-note').value = (e && e.note) || '';
   $('dlg-tt').showModal();
 }
 async function saveTT(del) {
@@ -941,8 +952,8 @@ async function saveTT(del) {
   const d = $('dt-date').value, st = $('dt-start').value, en = $('dt-end').value;
   let end = en ? `${en < st ? addDays(d, 1) : d}T${en}:00${TZ_OFFSET}` : null;
   try {
-    await rpc('clock_admin_save_tech_time', { p_code: CODE, p_id: editingTT, p_tech: Number($('dt-tech').value), p_job: Number($('dt-job').value),
-      p_start: `${d}T${st}:00${TZ_OFFSET}`, p_end: end, p_break: Number($('dt-break').value || 0), p_note: $('dt-note').value, p_delete: !!del });
+    await rpc('clock_review',{p_code:CODE,p_action:del?'delete':'save',p_kind:'tech',p_person:+$('dt-tech').value,p_day:d,p_reason:$('dt-reason').value,
+      p_record:{id:editingTT,job:+$('dt-job').value,start:d+'T'+st+':00'+TZ_OFFSET,end,note:$('dt-note').value}}); ALLJ=null;
   } catch (e) { toast(e.message); return; }
   $('dlg-tt').close(); toast(del ? 'Deleted' : 'Saved'); refresh();
 }
@@ -1173,7 +1184,7 @@ $('jh-csv').onclick = () => JH && download(`job-hours_${JH.from}_${JH.to}.csv`, 
 const COLORS = [['', 'Auto (by job)'], ['#2e86c1', 'Blue'], ['#5b8c1a', 'Green'], ['#1f3a93', 'Navy'], ['#d35400', 'Orange'], ['#8e44ad', 'Purple'], ['#c0392b', 'Red'], ['#16a085', 'Teal'], ['#7f8c8d', 'Grey']];
 const AUTO = ['#2e86c1', '#5b8c1a', '#1f3a93', '#d35400', '#8e44ad', '#16a085', '#b7950b', '#c0392b'];
 const shiftColor = s => s.color || (s.job_id ? AUTO[s.job_id % AUTO.length] : '#7f8c8d');
-const shiftHours = s => Math.max(0, (new Date(s.ends_at) - new Date(s.starts_at)) / 3.6e6 - (s.break_min || 0) / 60);
+const shiftHours = (s,person) => Math.max(0, (new Date(s.ends_at) - new Date(s.starts_at)) / 3.6e6 - (s.lunchByPerson?.[person] ?? s.crewLunch ?? s.break_min ?? 0) / 60);
 const shortTime = d => fmtTime(d).replace(':00', '').replace(' AM', 'a').replace(' PM', 'p');
 const isOpenShift = s => !s.tech_id && !s.sub_ids.length;
 let SPAN = 'week', monthBack = 0;
@@ -1197,7 +1208,7 @@ async function loadSched() {
     const r = await rpc('clock_admin_data', { p_code: CODE, p_from: days[0] + 'T00:00:00' + TZ_OFFSET, p_to: addDays(days[days.length - 1], 1) + 'T00:00:00' + TZ_OFFSET });
     SCHED = { days, month: M, shifts: r.shifts.filter(s => { const d = caymanDay(s.starts_at); return d >= days[0] && d <= days[days.length - 1]; }) };
   } catch (e) { toast(e.message); return; }
-  renderSched();
+  planLunch(SCHED.shifts); renderSched();
   if (!ALLJ || Date.now() - ALLJ_AT > 300000) allJobHours().then(() => SCHED && renderSched()).catch(() => {});
 }
 // jobs whose worked + still-scheduled hours go past the cost sheet estimate
@@ -1253,7 +1264,7 @@ function renderSched() {
   const personRow = (p, type) => {
     if (!roles.has(type) || (fu && fu !== type + ':' + p.id)) return '';
     const match = s => type === 'tech' ? s.tech_id === p.id : s.sub_ids.includes(p.id);
-    const mine = shifts.filter(match), hrs = mine.reduce((a, s) => a + shiftHours(s), 0);
+    const mine = shifts.filter(match), hrs = mine.reduce((a, s) => a + shiftHours(s,type+":"+p.id), 0);
     if (hide && !mine.length) return '';
     if (q && !lc(p.name).includes(q) && !mine.some(s => lc(s.job).includes(q))) return '';
     return `<tr>${nameCell(p.name, `${hrs.toFixed(1)} / 40 h${hrs > 40 ? ' · overtime' : ''}`, hrs > 40 ? 'over' : '')}${cells(type + ':' + p.id, type, match)}</tr>`;
@@ -1343,7 +1354,14 @@ function shiftBudget() {
   const mine = len * ppl * days, total = worked + planned + mine;
   return { est: e.labour_hrs, worked, planned, mine, total, over: total - e.labour_hrs };
 }
+function autoLunch(prefix){
+ const minutes=x=>{const [h,m]=$(prefix+'-'+x).value.split(':').map(Number);return h*60+m};
+ const n=minutes('end')-minutes('start');
+ $(prefix+'-break').value=(n<=0?n+1440:n)>300?'60':'0';
+}
+['tp-start','tp-end'].forEach(id=>$(id).addEventListener('change',()=>autoLunch('tp')));
 function renderBudget() {
+  autoLunch('ds');
   const b = shiftBudget(), el = $('ds-budget');
   if (!b) { el.classList.add('hidden'); if (!ALLJ) allJobHours().then(() => $('dlg-shift').open && renderBudget()).catch(() => {}); return; }
   const p = b.total / b.est, cls = b.over > 0 ? 'over' : p > .85 ? 'near' : 'ok';
@@ -1431,7 +1449,7 @@ $('btn-publish').onclick = async () => {
   loadSched();
 };
 $('btn-sched-csv').onclick = () => download(`schedule_${SCHED.days[0]}.csv`, [['Date', 'Start', 'End', 'Break (min)', 'Hours', 'Tech', 'Sub-contractors', 'Job', 'Note', 'Status']]
-  .concat(SCHED.shifts.map(s => [caymanDay(s.starts_at), fmtTime(s.starts_at), fmtTime(s.ends_at), s.break_min || 0, shiftHours(s).toFixed(2), s.tech || (isOpenShift(s) ? 'OPEN' : ''), s.subs.join('; '), s.job || '', s.note || '', s.published ? 'Published' : 'Draft'])));
+  .concat(SCHED.shifts.map(s => [caymanDay(s.starts_at), fmtTime(s.starts_at), fmtTime(s.ends_at), s.break_min || 0, shiftHours(s,Object.keys(s.lunchByPerson||{})[0]).toFixed(2), s.tech || (isOpenShift(s) ? 'OPEN' : ''), s.subs.join('; '), s.job || '', s.note || '', s.published ? 'Published' : 'Draft'])));
 $('btn-copy-week').onclick = async () => {
   const days = SCHED.days, prevFrom = addDays(days[0], -7);
   if (SCHED.shifts.length && !confirm(`This week already has ${SCHED.shifts.length} shift(s). Add last week's shifts on top?`)) return;
@@ -1471,7 +1489,7 @@ $('ds-newtpl').onclick = () => openTpl(null);
 function openTpl(t) {
   editingTpl = t ? t.id : null; $('tp-title').textContent = t ? 'Edit shift template' : 'New shift template';
   $('tp-del').classList.toggle('hidden', !t);
-  $('tp-start').value = t ? t.start : '07:00'; $('tp-end').value = t ? t.end : '16:00'; $('tp-break').value = String(t ? t.break_min : 0);
+  $('tp-start').value = t ? t.start : '07:00'; $('tp-end').value = t ? t.end : '16:00'; autoLunch('tp');
   $('tp-color').innerHTML = COLORS.map(([v, n]) => `<option value="${v}">${n}</option>`).join(''); $('tp-color').value = t ? (t.color || '') : '';
   $('tp-job').innerHTML = jobSelectHtml('— no job —'); $('tp-job').value = t && t.job_id ? String(t.job_id) : '';
   $('tp-note').value = t ? (t.note || '') : '';
@@ -1550,7 +1568,7 @@ $('btn-report-csv').onclick = () => {
 };
 $('btn-report-print').onclick = () => { if (!REPORT) { toast('Run a report first.'); return; } window.print(); };
 
-if (CODE) login(CODE);
+
 
 // ---------- Friday email settings ----------
 function showMail(c) {
@@ -1571,5 +1589,5 @@ $('btn-mail-test').onclick = async () => {
   b.disabled = false; b.textContent = "Send this week's email now";
 };
 </script>
-</body>
+<script src="attendance.js"></script><script src="office.js"></script><script>if(CODE)login(CODE);</script></body>
 </html>

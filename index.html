@@ -80,6 +80,18 @@
   .shift { border-left:4px solid var(--blue); }
   .shift.today { border-left-color:var(--green); }
   .flag { display:inline-block; font-size:11px; font-weight:600; padding:2px 7px; border-radius:20px; background:#fdecec; color:#9b2c2c; margin-left:4px; }
+#sheet-range{grid-template-columns:1fr 1fr;margin-bottom:14px}
+#sheet-range button{padding:11px 4px;font-size:15px}
+.weeknav #week-label:only-child,.weeknav.month{justify-content:center}
+#week-total{display:flex;justify-content:space-between;text-align:center;gap:4px}
+#week-total b,#elapsed strong{display:block;font-variant-numeric:tabular-nums}
+#week-total small,.daily small{color:var(--muted)}
+#elapsed{background:var(--navy);text-align:center;padding:13px;color:white;border-radius:14px;margin:10px 0}
+#elapsed strong{font-size:34px;letter-spacing:1px}
+.daily{padding:12px 15px}.daily summary{cursor:pointer;list-style:none}.daily summary:after{content:'⌄';float:right;margin-top:-20px}.daily[open] summary:after{content:'⌃'}
+.daily .muted,.segment,.lunch{font-size:14px}.lunch{display:flex;align-items:center;gap:8px}.lunch input{width:20px;height:20px;flex:none}
+.warning{color:#98440d;font-size:13px}.segment{border-top:1px solid var(--line);padding:10px 0}
+.request{padding:10px 12px;color:var(--navy);background:#eff4fa;border:0;border-radius:8px;font-weight:600}
 </style>
 </head>
 <body>
@@ -125,7 +137,7 @@
     <div class="who"><h1 id="me-name"></h1><button class="link" data-act="signout">Sign out</button></div>
 
     <!-- CLOCK tab -->
-    <div id="v-clock">
+    <div id="v-clock"><div id="elapsed" hidden></div>
       <!-- sub: not in -->
       <div id="sub-in" class="hidden">
         <p class="sub">You are <b>not clocked in</b>.</p>
@@ -140,8 +152,7 @@
       <div id="sub-out" class="hidden">
         <div class="card status" id="sub-status"></div>
         <div id="sub-out-today"></div>
-        <label class="lbl">Unpaid break taken today</label>
-        <div class="seg" data-breaks="sub"><button data-b="0">None</button><button data-b="30">30 min</button><button data-b="60">60 min</button></div>
+        <p class="muted">One hour for lunch after five hours of work. Deducted once per day.</p><label class="lunch"><input type="checkbox" id="sub-review"> I worked through lunch. Ask the office to review.</label>
         <label class="lbl">Note (optional)</label>
         <input type="text" id="sub-out-note" maxlength="200">
         <button class="big out" id="btn-sub-out" disabled>Clock OUT</button>
@@ -172,8 +183,7 @@
           <button class="big" id="btn-switch" disabled>Switch job</button>
         </div>
         <div id="end-box" class="hidden">
-          <label class="lbl">Unpaid break taken today</label>
-          <div class="seg" data-breaks="tech"><button data-b="0">None</button><button data-b="30">30 min</button><button data-b="60">60 min</button></div>
+          <p class="muted">One hour for lunch after five hours of work. Deducted once per day.</p><label class="lunch"><input type="checkbox" id="tech-review"> I worked through lunch. Ask the office to review.</label>
           <label class="lbl">Note (optional)</label>
           <input type="text" id="end-note" maxlength="200">
           <button class="big out" id="btn-end" disabled>End day</button>
@@ -184,10 +194,13 @@
 
     <!-- HOURS tab -->
     <div id="v-hours" class="hidden">
+      <div id="sheet-range" class="seg hidden" role="group" aria-label="Timesheet period">
+        <button data-range="week">Week</button><button data-range="month">Month to date</button>
+      </div>
       <div class="weeknav"><button data-week="-1">‹</button><b id="week-label"></b><button data-week="1">›</button></div>
-      <div class="card"><div class="total"><span>Paid hours this week</span><span id="week-total"></span></div></div>
+      <div class="card" id="week-total"></div>
       <div id="hours-list"></div>
-      <p class="foot">Something wrong? Tell the office and they can fix it.</p>
+      <p class="foot">Tap a day for jobs, notes or a correction request. Open entries are excluded from worked hours.</p>
     </div>
 
     <!-- SCHEDULE tab -->
@@ -209,16 +222,17 @@
 
 <nav class="tabs hidden" id="tabs">
   <button data-tab="clock" class="on"><i>⏱</i>Clock</button>
-  <button data-tab="hours"><i>🕒</i>My hours</button>
   <button data-tab="sched"><i>📅</i>Schedule</button>
+  <button data-tab="hours"><i>▤</i>Timesheets</button>
 </nav>
 
 <script src="common.js"></script>
 <script src="report.js"></script>
+<script src="attendance.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const TOK_KEY = 'apexclock_token';
-let START = null, ME = null, role = null, person = null, pick = {}, gps = null, tab = 'clock', weekBack = 0;
+let START = null, ME = null, role = null, person = null, pick = {}, tab = 'clock', weekBack = 0;
 
 function show(id) {
   ['loading', 's-role', 's-names', 's-pin', 's-app', 's-done'].forEach(s => $(s).classList.toggle('hidden', s !== id));
@@ -268,24 +282,23 @@ async function signIn(pin, newPin) {
   try {
     const r = await rpc('clock_login', { p_kind: role, p_id: person.id, p_pin: pin, p_new_pin: newPin });
     localStorage.setItem(TOK_KEY, r.token);
-    tab = 'clock'; weekBack = 0;
+    tab = 'clock'; weekBack = 0; monthMode=false;
     await loadMe();
   } catch (e) { showErr('pin-err', e.message); if (!$('s-pin').classList.contains('hidden')) validatePin(); else { openPin(); showErr('pin-err', e.message); } }
 }
 async function signOut() {
   const t = localStorage.getItem(TOK_KEY); localStorage.removeItem(TOK_KEY);
   if (t) rpc('clock_logout', { p_token: t }).catch(() => {});
-  ME = null; await signInStart();
+  ME = null; monthMode=false; weekBack=0; tab='clock'; await signInStart();
 }
 
 // ---------- signed in ----------
 async function loadMe() {
-  try { ME = await rpc('clock_me', { p_token: localStorage.getItem(TOK_KEY) }); }
+  try { ME = await rpc('clock_staff_sheet', { p_token: localStorage.getItem(TOK_KEY) }); }
   catch (e) {
     if (e.code === 'signed_out') { localStorage.removeItem(TOK_KEY); return signInStart(); }
     show('loading'); $('loading').textContent = e.message; return;
   }
-  if (ME.capture_gps) getGps();
   $('me-name').textContent = ME.name;
   $('hdr').textContent = ME.kind === 'tech' ? 'Apex Clock · Tech' : 'Apex Clock · Sub';
   pick = {}; showErr('clock-err', '');
@@ -293,7 +306,7 @@ async function loadMe() {
   show('s-app');
 }
 function setTab(t) {
-  tab = t;
+  tab = t; liveClock();
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
   ['clock', 'hours', 'sched'].forEach(x => $('v-' + x).classList.toggle('hidden', x !== t));
   window.scrollTo(0, 0);
@@ -302,6 +315,7 @@ const todaysShifts = () => ME.shifts.filter(s => caymanDay(s.starts_at) === toda
 const shiftLine = s => `${fmtTime(s.starts_at)} – ${fmtTime(s.ends_at)}${s.job ? ' · ' + esc(s.job) : ''}`;
 
 function renderClock() {
+  $('tech-review').checked=$('sub-review').checked=false;
   ['sub-in', 'sub-out', 'tech-off', 'tech-on'].forEach(id => $(id).classList.add('hidden'));
   document.querySelectorAll('.seg button.sel, .item.sel').forEach(b => b.classList.remove('sel'));
   document.querySelectorAll('#v-clock input[type=text]').forEach(i => i.value = '');
@@ -366,26 +380,17 @@ function renderClock() {
 }
 function validate() {
   $('btn-sub-in').disabled = !pick.tech;
-  $('btn-sub-out').disabled = pick.brk == null;
+  $('btn-sub-out').disabled = false;
   $('btn-start').disabled = !(pick.job || $('start-newjob').value.trim());
   $('btn-switch').disabled = !(pick.job || $('switch-newjob').value.trim());
-  $('btn-end').disabled = pick.brk == null;
+  $('btn-end').disabled = false;
 }
-
-function getGps() {
-  if (!navigator.geolocation) return;
-  navigator.geolocation.getCurrentPosition(
-    p => gps = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy },
-    () => gps = null, { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 });
-}
-const g = () => ({ p_lat: gps && gps.lat, p_lng: gps && gps.lng, p_acc: gps && gps.acc });
 
 async function act(btn, fn) {
   if (btn.dataset.busy) return;
   if (!btn.dataset.label) btn.dataset.label = btn.textContent;
   const label = btn.dataset.label; btn.dataset.busy = '1';
   btn.disabled = true; btn.textContent = 'Saving…'; showErr('clock-err', '');
-  if (ME.capture_gps) getGps();
   try { await fn(); btn.textContent = label; delete btn.dataset.busy; }
   catch (e) {
     btn.textContent = label; delete btn.dataset.busy;
@@ -404,21 +409,21 @@ const tok = () => localStorage.getItem(TOK_KEY);
 
 function subPunch(kind) {
   act($(kind === 'in' ? 'btn-sub-in' : 'btn-sub-out'), async () => {
-    const r = await rpc('clock_sub_punch', { p_token: tok(), p_kind: kind, p_tech: kind === 'in' ? pick.tech : null,
-      p_break: kind === 'out' ? pick.brk : 0, p_note: $(kind === 'in' ? 'sub-in-note' : 'sub-out-note').value, ...g() });
+    const r = await rpc('clock_staff_event', { p_token: tok(), p_action: kind, p_tech: kind === 'in' ? pick.tech : null,
+      p_review: kind==='out' && $('sub-review').checked, p_note: $(kind === 'in' ? 'sub-in-note' : 'sub-out-note').value });
     if (kind === 'in') done('var(--green)', `Clocked IN, ${first()}`, r.at, `Working with ${r.tech}. Remember to clock out at the end of the shift.`);
-    else done('var(--red)', `Clocked OUT, ${first()}`, r.at, `Shift with ${r.tech}: ${fmtTime(r.since)} – ${fmtTime(r.at)}, break ${r.break_min} min, ${fmtDur(new Date(r.at) - new Date(r.since) - r.break_min * 60000)} paid.`);
+    else done('var(--red)', `Clocked OUT, ${first()}`, r.at, `Shift with ${r.tech}: ${fmtTime(r.since)} – ${fmtTime(r.at)}. Daily lunch ${r.daily_break} min.`);
   });
 }
 function techPunch(action) {
   const btn = $({ start: 'btn-start', switch: 'btn-switch', end: 'btn-end' }[action]);
   act(btn, async () => {
     const typed = action === 'end' ? '' : $(action + '-newjob').value.trim();
-    const r = await rpc('clock_tech_punch', { p_token: tok(), p_action: action, p_job: typed ? null : (pick.job || null), p_job_name: typed || null,
-      p_break: action === 'end' ? pick.brk : 0, p_note: action === 'start' ? $('start-note').value : action === 'end' ? $('end-note').value : null, ...g() });
+    const r = await rpc('clock_staff_event', { p_token: tok(), p_action: action, p_job: typed ? null : (pick.job || null), p_job_name: typed || null,
+      p_review: action==='end' && $('tech-review').checked, p_note: action === 'start' ? $('start-note').value : action === 'end' ? $('end-note').value : null });
     if (action === 'start') done('var(--green)', `Started ${r.job}`, r.at, `Your sub-contractors' time now goes to this job. Switch job when you move.`);
     else if (action === 'switch') done('var(--blue)', `Now on ${r.job}`, r.at, `${r.prev_job}: ${fmtTime(r.prev_since)} – ${fmtTime(r.at)}.`);
-    else done('var(--red)', `Day ended, ${first()}`, r.at, `Last job ${r.job}: ${fmtTime(r.since)} – ${fmtTime(r.at)}. Break ${pick.brk} min.`);
+    else done('var(--red)', `Day ended, ${first()}`, r.at, `Last job ${r.job}: ${fmtTime(r.since)} – ${fmtTime(r.at)}. Daily lunch ${r.daily_break} min.`);
   });
 }
 
@@ -428,37 +433,60 @@ function weekRange(back) {
   const mon = addDays(todayYmd(), -dow - 7 * back);
   return [mon, addDays(mon, 6)];
 }
-function renderHours() {
-  const [from, to] = weekRange(weekBack);
-  $('week-label').textContent = weekBack === 0 ? 'This week' : weekBack === 1 ? 'Last week' : `${dayLabel(from)} – ${dayLabel(to)}`;
-  document.querySelector('[data-week="1"]').disabled = weekBack === 0;
-  document.querySelector('[data-week="-1"]').disabled = weekBack >= 5;
-  let rows = [];
-  if (ME.kind === 'sub') {
-    rows = buildShifts(ME.punches).filter(s => s.day >= from && s.day <= to).map(s => ({
-      day: s.day, hours: s.net,
-      main: `${s.inMs ? fmtTime(s.inMs) : '?'} – ${s.outMs ? fmtTime(s.outMs) : (s.flags.includes('Still clocked in') ? 'now' : '?')}`,
-      detail: `with ${esc(ME.tech_names[s.tech_id] || '?')}${s.out ? ` · break ${s.breakMin}m` : ''}`,
-      flag: s.flags.filter(f => f !== 'Edited')[0]
-    }));
-  } else {
-    rows = techEntries(ME.entries).filter(e => e.day >= from && e.day <= to).map(e => ({
-      day: e.day, hours: e.net,
-      main: `${fmtTime(e.startMs)} – ${e.endMs ? fmtTime(e.endMs) : 'now'}`,
-      detail: `${esc(e.job || '?')}${e.job_so ? ' · ' + esc(e.job_so) : ''}${e.breakMin ? ` · break ${e.breakMin}m` : ''}`,
-      flag: e.flags.filter(f => f !== 'Edited')[0]
-    }));
-  }
-  const total = rows.reduce((a, r) => a + (r.hours || 0), 0);
-  $('week-total').textContent = fmtDur(total * 3.6e6);
-  const days = [...new Set(rows.map(r => r.day))].sort().reverse();
-  $('hours-list').innerHTML = days.length ? days.map(d => {
-    const rs = rows.filter(r => r.day === d), dt = rs.reduce((a, r) => a + (r.hours || 0), 0);
-    return `<div class="day"><span>${dayLabel(d)}</span><span>${fmtDur(dt * 3.6e6)}</span></div><div class="card" style="padding:4px 16px">` +
-      rs.map(r => `<div class="row"><span>${r.main}<br><small class="muted">${r.detail}</small>${r.flag ? `<span class="flag">${esc(r.flag)}</span>` : ''}</span><span class="r">${r.hours != null ? fmtDur(r.hours * 3.6e6) : '–'}</span></div>`).join('') + '</div>';
-  }).join('') : '<p class="muted">No hours recorded this week.</p>';
+let monthMode=false;
+function renderHours(){
+ const technician=ME.kind==='tech';
+ const monthly=technician && monthMode;
+ const today=todayYmd();
+ const [from,to]=monthly?[today.slice(0,7)+'-01',today]:weekRange(weekBack);
+ $('sheet-range').classList.toggle('hidden',!technician);
+ document.querySelectorAll('[data-range]').forEach(b=>{
+   const active=b.dataset.range===(monthly?'month':'week');
+   b.classList.toggle('sel',active);b.setAttribute('aria-pressed',String(active));
+ });
+ document.querySelectorAll('[data-week]').forEach(b=>b.hidden=monthly);
+ $('week-label').parentElement.classList.toggle('month',monthly);
+ $('week-label').textContent=dayLabel(from)+' – '+dayLabel(to);
+ document.querySelector('[data-week="1"]').disabled=!weekBack;
+ document.querySelector('[data-week="-1"]').disabled=weekBack>=5;
+ const w=attendancePeriod(ME,ME.kind,ME.id,from,to);
+ $('week-total').innerHTML=[['Scheduled',clockDuration(w.scheduled)],['Worked',clockDuration(w.worked)],['Difference',clockDelta(w.worked-w.scheduled)]].map(([k,v])=>`<div><small>${k}</small><b>${v}</b></div>`).join('');
+ $('hours-list').innerHTML=(monthly?w.days.slice().reverse():w.days).map(d=>{
+   const req=ME.requests?.find(x=>x.day===d.date);
+   return `<details class="card daily"><summary><div class="row"><b>${dayLabel(d.date)}</b><strong class="r">${clockDuration(d.worked)}</strong></div>
+    <div class="muted">${d.entries.length?timePair({start:d.entries[0].start,end:d.entries.at(-1).end}):'No entries'} · ${d.minutes}m lunch</div>
+    <small>Scheduled ${clockDuration(d.scheduled)}${req?(req.resolved?' · Reviewed':' · Request pending'):''}</small>
+    ${d.problems.length?`<div class="warning">${esc(d.problems.join(' · '))}</div>`:''}</summary>
+    ${d.entries.map(e=>`<div class="segment"><b>${esc(e.label)}</b><br>${timePair(e)} · ${e.net==null?'Incomplete':clockDuration(e.net)}${e.breakMin?' · '+e.breakMin+'m lunch':''}
+     ${e.note?'<br>'+esc(e.note):''}</div>`).join('')}
+    ${d.shifts.map(s=>`<div class="segment muted">Scheduled ${shiftLine(s)}</div>`).join('')}
+    ${req?`<p>${esc(req.detail)}</p>`:''}
+    ${d.date<=todayYmd()&&(!req||req.resolved)?`<button class="request" data-request="${d.date}">Request correction</button>`:''}</details>`;
+ }).join('');
 }
-
+function timePair(e){return (e.start?fmtTime(e.start):'Missing')+' – '+(e.end?fmtTime(e.end):'Open')}
+$('hours-list').onclick=async ev=>{
+ const b=ev.target.closest('[data-request]'); if(!b)return;
+ const note=prompt('What should the office correct on '+dayLabel(b.dataset.request)+'?');
+ if(!note?.trim())return;
+ b.disabled=true;
+ try { await rpc('clock_staff_event',{p_token:tok(),p_action:'request',p_day:b.dataset.request,p_note:note}); await loadMe(); }
+ catch(e){alert(e.message);b.disabled=false}
+};
+function liveClock(){
+ if(!ME || tab!=='clock')return;
+ const tech=ME.kind==='tech';
+ const active=tech?ME.entries.find(e=>!e.end_at)?.start_at:ME.status?.in&&ME.status.since;
+ const box=$('elapsed');
+ box.hidden=!active;
+ if(!active)return;
+ const seconds=Math.max(0,Math.floor((Date.now()-new Date(active))/1000));
+ const hms=[Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(n=>String(n).padStart(2,'0')).join(':');
+ const blocks=tech?techEntries(ME.entries):buildShifts(ME.punches);
+ const elapsed=blocks.filter(b=>b.day===todayYmd()&&b.net!=null).reduce((n,b)=>n+b.gross,0)+seconds/3600;
+ box.innerHTML=`<small>${tech?'Current job':'Current shift'}</small><strong>${hms}</strong><small>${clockDuration(elapsed)} elapsed today before lunch</small>`;
+}
+setInterval(liveClock,1000);
 // ---------- schedule ----------
 function renderSched() {
   const sh = ME.shifts.filter(s => new Date(s.ends_at) > Date.now() - 12 * 3600e3);
@@ -488,10 +516,10 @@ document.addEventListener('click', e => {
   else if (b.dataset.act === 'show-switch') { pick = {}; $('switch-box').classList.remove('hidden'); $('end-box').classList.add('hidden'); document.querySelectorAll('.sel').forEach(x => x.classList.remove('sel')); b.classList.add('sel'); validate(); }
   else if (b.dataset.act === 'show-end') { pick = {}; $('end-box').classList.remove('hidden'); $('switch-box').classList.add('hidden'); document.querySelectorAll('.sel').forEach(x => x.classList.remove('sel')); b.classList.add('sel'); validate(); }
   else if (b.dataset.tab) { setTab(b.dataset.tab); }
+  else if (b.dataset.range) { monthMode=b.dataset.range==='month'; renderHours(); }
   else if (b.dataset.week) { weekBack = Math.max(0, weekBack - Number(b.dataset.week)); renderHours(); }
   else if (b.dataset.tech) { pick.tech = Number(b.dataset.tech); document.querySelectorAll('[data-tech]').forEach(x => x.classList.toggle('sel', x === b)); validate(); }
   else if (b.dataset.job) { const box = b.closest('[data-jobs]'); pick.job = Number(b.dataset.job); box.querySelectorAll('[data-job]').forEach(x => x.classList.toggle('sel', x === b)); box.nextElementSibling.value = ''; validate(); }
-  else if (b.dataset.b !== undefined) { pick.brk = Number(b.dataset.b); b.parentElement.querySelectorAll('button').forEach(x => x.classList.toggle('sel', x === b)); validate(); }
   else if (b.id === 'btn-signin') { const a = $('pin1').value.trim(), create = !$('pin2wrap').classList.contains('hidden'); signIn(create ? null : a, create ? a : null); }
   else if (b.id === 'btn-sub-in') subPunch('in');
   else if (b.id === 'btn-sub-out') subPunch('out');
