@@ -107,8 +107,19 @@ with sync_playwright() as p:
     table=list(openpyxl.load_workbook(f).active.values)
     assert table[1][5:9]==(16,480,16,480),table
     assert table[1][13:15]==(32,960) and table[1][20]==-0.05,table
+    assert table[1][23:28]==(10574,10574.05,100,'Zoho SO','Zoho stock'),table
+    assert table[1][28:31]==(round(100*(10574-580)/10574,2),round(100*(10574-1060)/10574,2),'Yes')
    else:
     assert len(list(csv.reader(f.read().decode('utf-8-sig').splitlines())))==4
+ page.select_option('#jobScope',label='Forecast over budget')
+ assert 'Over budget' in page.inner_text('#performanceOut')
+ job['calc'].update(value=800,materials=120)
+ page.click('#runJobs')
+ page.wait_for_selector('#performanceOut:has-text("Manual")')
+ page.select_option('#jobScope',label='Projected loss')
+ assert '-$280.00' in page.inner_text('#performanceOut')
+ page.select_option('#jobScope',label='SO mismatch')
+ assert '$10,574.05' in page.inner_text('#performanceOut')
  page.select_option('#jobCrew',value='sub:2')
  assert page.locator('#performanceOut tbody tr').count()==2
  page.evaluate("document.body.classList.add('printJobs')")

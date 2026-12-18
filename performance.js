@@ -10,7 +10,7 @@
  <button class="btn" id="showSchedule">Scheduled reports</button></div>
  <div id="autoReports" class="card hidden noprint"></div>
  <div id="perf" class="card hidden"><h2>Job profitability</h2>
- <div class="bar noprint"><input id="jobFind" placeholder="Job or sales order"><select id="jobScope"><option value="">All jobs</option><option>Direct</option><option>Indirect</option><option>SO mismatch</option><option>Missing stock cost</option><option>75%+</option><option>90%+</option><option>100%+</option></select>
+ <div class="bar noprint"><input id="jobFind" placeholder="Job or sales order"><select id="jobScope"><option value="">All jobs</option><option>Direct</option><option>Indirect</option><option>SO mismatch</option><option>Manual override</option><option>Forecast over budget</option><option>Projected loss</option><option>Missing stock cost</option><option>75%+</option><option>90%+</option><option>100%+</option></select>
  <select id="jobCrew"></select><button class="btn" id="jobExcel">Excel</button><button class="btn" id="jobCSV">CSV</button><button class="btn" id="jobPDF">Print / PDF</button><button class="btn" id="closeJobs">Close</button></div>
  <div id="performanceOut"></div></div>`);
  $('btn-report-csv').insertAdjacentHTML('afterend','<button class="btn" id="hoursExcel">Excel</button>');
@@ -22,16 +22,35 @@
  const cash=v=>v==null?'—':money(v), h=v=>v==null?'—':v.toFixed(2)+' h';
  function render(){
   const q=$('jobFind').value.trim().toLowerCase(),scope=$('jobScope').value,crew=$('jobCrew').value;
-  const list=jobs.filter(j=>(!crew||j.people.has(crew))&&(j.title+' '+(j.rec?.zoho_name||'')).toLowerCase().includes(q)&&
-   (!scope||(scope==='Indirect'?j.indirect:scope==='Direct'?!j.indirect:scope==='SO mismatch'?j.delta!=null:scope==='Missing stock cost'?j.materials==null:j.use>=parseInt(scope))));
+  function matches(j){
+   if(crew&&!j.people.has(crew))return false;
+   if(![j.title,j.rec?.zoho_name,j.rec?.zoho_number].join(' ').toLowerCase().includes(q))return false;
+   switch(scope){
+    case '':return true;
+    case 'Indirect':return j.indirect;
+    case 'Direct':return !j.indirect;
+    case 'SO mismatch':return j.delta!=null&&j.delta!==0;
+    case 'Manual override':return j.valueSource==='Manual'||j.materialSource==='Manual';
+    case 'Forecast over budget':return j.forecastOver;
+    case 'Projected loss':return j.finalProfit!=null&&valueCents(j.finalProfit)<0;
+    case 'Missing stock cost':return j.materials==null;
+    default:return j.use>=parseInt(scope);
+   }
+  }
+  const list=jobs.filter(matches);
+  const margin=v=>v==null?'':' · '+v.toFixed(1)+'%';
+  const sum=k=>list.reduce((total,j)=>total+j[k],0);
   rows=performanceRows(list,crew);
   const pair=(a,b)=>`<td class="num">${h(a)}<small>${cash(b)}</small></td>`;
   $('performanceOut').innerHTML=`<p>${list.length} jobs · Closed time since Jan 2024 through ${today()} · Published through ${end} · Cayman</p>
+  <p><b>Labour across ${list.length} jobs</b> · Actual ${h(sum('a'))} / ${cash(sum('ac'))} · Scheduled ${h(sum('s'))} / ${cash(sum('sc'))} · Forecast ${h(sum('projectedHours'))} / ${cash(sum('projected'))}</p>
   <div class="scroll" style="overflow:auto"><table><thead><tr><th>Job / crew</th><th>Estimate</th><th>Actual</th><th>Scheduled</th><th>Remaining</th><th>Used / progress</th><th>Final labour</th><th>Value / cost</th><th>Gross profit / projected</th></tr></thead><tbody>
-  ${list.map(j=>`<tr><td><b>${esc(j.title)}</b> ${soFlag(j.rec)}<small>${j.indirect?'Indirect · ':''}${j.materials==null?'Materials unknown':'Materials '+cash(j.materials)}${j.rec?.stock_at?' · stock '+caymanDay(j.rec.stock_at):''}</small></td>
+  ${list.map(j=>`<tr><td><b>${esc(j.title)}</b> ${soFlag(j.rec,j.rec?.estimate?.sheets,true)}<small>${j.indirect?'Indirect · ':''}${j.materials==null?'Materials unknown':'Materials '+cash(j.materials)} · ${j.materialSource}${j.materialSource==='Manual'&&j.stock!=null?' (Zoho '+cash(j.stock)+')':''}${j.rec?.stock_at?' · stock '+caymanDay(j.rec.stock_at):''}</small></td>
   ${pair(j.e,j.ec)}${pair(j.a,j.ac)}${pair(j.s,j.sc)}${pair(j.remaining,j.left)}
   <td><span class="${j.level?'limit':''}">${j.level?'⚠ '+j.level+'% · ':''}${j.e||j.ec?j.use.toFixed(1)+'%':'—'}</span><small>${j.progress==null?'No progress set':j.progress+'% complete'}</small></td>
-  ${pair(j.projectedHours,j.projected)}<td>${cash(j.value)}<small>${cash(j.cost)}</small></td><td>${cash(j.profit)}<small>${cash(j.finalProfit)}</small></td></tr>
+  <td class="num">${h(j.projectedHours)}<small>${cash(j.projected)}</small>${j.forecastOver?'<small class="limit">Over budget</small>':''}</td>
+  <td>${cash(j.value)}<small>${j.valueSource}${j.valueSource==='Manual'&&j.order!=null?' (SO '+cash(j.order)+')':''}</small><small>Cost ${cash(j.cost)}</small></td>
+  <td>${cash(j.profit)}${margin(j.margin)}<small class="${j.finalProfit<0?'limit':''}">${cash(j.finalProfit)}${margin(j.finalMargin)}</small></td></tr>
   ${[...j.people.values()].filter(p=>!crew||crew===p.pid).map(p=>`<tr><td>↳ ${esc(p.name)}<small>${cash(p.rate)}/h ${p.fallback?'fallback':''}</small></td>${pair(p.e,p.ec)}${pair(p.a,p.ac)}${pair(p.s,p.sc)}${pair(p.e==null?null:p.e-p.a,p.ec==null?null:p.ec-p.ac)}<td colspan="4"></td></tr>`).join('')}`).join('')}</tbody></table></div>
   <p class="muted">Crew filter keeps full job totals. Crew estimates follow scheduled shares, or actual shares without a schedule. Usage takes the higher of labour hours and cost. Forecast takes the higher of actual plus future shifts and actual divided by recorded progress. Without progress it covers booked work only. Profit assumes materials and other costs stay fixed.</p>
   <p class="muted">For training, travel or shop time, create a job named “Indirect – Training” or use the same prefix for another activity. Unallocated time is grouped with indirect work.</p>`;
