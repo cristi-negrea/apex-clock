@@ -97,6 +97,10 @@
   .st.wait { background:#eef1f4; color:#5d6b79; } .st.done { background:#e6eef7; color:#2d5d8a; }
   .jgrid2 { display:grid; grid-template-columns:repeat(auto-fill,minmax(360px,1fr)); gap:14px; margin-bottom:16px; }
   .jcard { background:#fff; border:1px solid var(--line); border-left:5px solid var(--c); border-radius:12px; padding:12px 14px; }
+  .kpi.go { cursor:pointer; transition:border-color .15s, box-shadow .15s; } .kpi.go:hover { border-color:var(--blue,#2e86c1); box-shadow:0 2px 8px rgba(0,0,0,.08); }
+  .kpi.go .l::after { content:' ›'; color:var(--muted); }
+  [data-who], [data-jobopen] { cursor:pointer; text-decoration:underline dotted; text-underline-offset:3px; } [data-who]:hover, [data-jobopen]:hover { color:#2e86c1; }
+  #dlg-who { width:min(640px, 94vw); } #dlg-who table { width:100%; } #dlg-who h3 { margin:14px 0 6px; font-size:14px; }
   .jcard h3 { margin:0; font-size:15px; } .jcard .sub { color:var(--muted); font-size:12px; margin:2px 0 8px; }
   .jcard .wn { background:#fffbea; border:1px solid #f3e2a6; border-radius:8px; padding:6px 8px; font-size:12.5px; white-space:pre-wrap; margin-bottom:8px; }
   .jcard table td { padding:5px 4px; border-bottom:1px solid #f0f2f5; font-size:13px; } .jcard table tr:last-child td { border-bottom:0; }
@@ -404,6 +408,9 @@
   <div class="row"><button class="btn dan" type="button" id="dp-del">Delete</button><span style="flex:1"></span><button class="btn" value="cancel">Cancel</button><button class="btn pri" type="button" id="dp-save">Save</button></div>
 </form></dialog>
 
+<dialog id="dlg-who"><form class="form" method="dialog"><div id="who-body"></div>
+  <div class="row"><span style="flex:1"></span><button class="btn" value="cancel">Close</button></div></form></dialog>
+
 <dialog id="dlg-person"><form class="form" method="dialog">
   <h2 id="pp-title"></h2>
   <label>Name<input type="text" id="pp-name"></label>
@@ -580,6 +587,7 @@ function renderNow() {
   const openTech = id => techE.find(e => e.tech_id === id && !e.endMs) || (D.open_tech_time || []).find(t => t.tech_id === id);
   const jobOf = e => e && (e.job_id ? (D.jobs.find(j => j.id === e.job_id) || {}).name || e.job : e.job);
   const st = (cls, txt) => `<span class="st ${cls}">${txt}</span>`;
+  NOWST = new Map(); LATE = [];
   const techSt = (id, jobId, startMs) => {
     const o = openTech(id), mine = techE.filter(e => e.tech_id === id);
     if (o) return o.job_id && jobId && o.job_id !== jobId ? st('other', `On another job: ${esc(jobOf(o))}`) : st('in', `On site since ${shortTime(o.start_at || o.startMs)}`);
@@ -603,13 +611,13 @@ function renderNow() {
     const rows = [];
     list.forEach(s => {
       const sm = new Date(s.starts_at).getTime();
-      if (s.tech_id) { schedTechs.add(s.tech_id); const h = techSt(s.tech_id, s.job_id, sm); if (h.includes('st late')) late++; rows.push(`<tr><td>👷 <b>${esc(techName(s.tech_id))}</b></td><td>${h}</td></tr>`); }
-      s.sub_ids.forEach(id => { schedSubs.add(id); const h = subSt(id, sm); if (h.includes('st late')) late++; rows.push(`<tr><td>🔧 ${esc(subName(id))}</td><td>${h}</td></tr>`); });
+      if (s.tech_id) { schedTechs.add(s.tech_id); const h = techSt(s.tech_id, s.job_id, sm); NOWST.set('tech:' + s.tech_id, h); if (h.includes('st late')) { late++; LATE.push({ who: 'tech:' + s.tech_id, s }); } rows.push(`<tr><td>👷 <b data-who="tech:${s.tech_id}">${esc(techName(s.tech_id))}</b></td><td>${h}</td></tr>`); }
+      s.sub_ids.forEach(id => { schedSubs.add(id); const h = subSt(id, sm); NOWST.set('sub:' + id, h); if (h.includes('st late')) { late++; LATE.push({ who: 'sub:' + id, s }); } rows.push(`<tr><td>🔧 <span data-who="sub:${id}">${esc(subName(id))}</span></td><td>${h}</td></tr>`); });
       if (!s.tech_id && !s.sub_ids.length) rows.push(`<tr><td colspan="2">${st('late', 'Open shift: nobody assigned')}</td></tr>`);
     });
     const drafts = list.filter(s => !s.published).length, est = estOf(j.id ? j : null), worked = est && ALLJ && ALLJ.get(j.id) ? ALLJ.get(j.id).hours : 0;
     if (est && est.labour_hrs) rows.push(`<tr><td colspan="2"><small class="muted">Cost sheet hours</small> ${bar(worked, est.labour_hrs)} <small class="muted">${hrs(worked)} of ${hrs(est.labour_hrs)} h used</small></td></tr>`);
-    return `<div class="jcard" style="--c:${shiftColor(f)}"><h3>${esc(name)}</h3>
+    return `<div class="jcard" style="--c:${shiftColor(f)}"><h3>${f.job_id ? `<span data-jobopen="${f.job_id}" title="Open this job in Job hours">${esc(name)}</span>` : esc(name)}</h3>
       <div class="sub">${shortTime(start)} – ${shortTime(end)}${j.zoho_name && j.zoho_name !== name ? ' · ' + esc(j.zoho_name) : ''}${j.description ? ' · ' + esc(j.description) : ''}${drafts ? ` · <b style="color:#b7950b">${drafts} draft (staff can't see it)</b>` : ''}</div>
       ${notes ? `<div class="wn">📝 ${esc(notes)}</div>` : ''}<table>${rows.join('')}</table></div>`;
   });
@@ -619,7 +627,7 @@ function renderNow() {
     return { j, next, e: estOf(j), worked: ALLJ && ALLJ.get(j.id) ? ALLJ.get(j.id).hours : 0 };
   }).sort((a, b) => (!!a.next - !!b.next) || a.j.name.localeCompare(b.j.name));
   $('now-ready').innerHTML = ready.length ? `<table class="ready"><tr><th>Job</th><th class="num">Stock value</th><th>Items</th><th>Cost sheet hours</th><th>Next shift</th><th></th></tr>${ready.map(r => `<tr>
-      <td class="wrap"><b>${esc(r.j.name)}</b>${r.j.zoho_name && r.j.zoho_name !== r.j.name ? `<br><small class="muted">${esc(r.j.zoho_name)}</small>` : ''}</td>
+      <td class="wrap"><b data-jobopen="${r.j.id}" title="Open this job in Job hours">${esc(r.j.name)}</b>${r.j.zoho_name && r.j.zoho_name !== r.j.name ? `<br><small class="muted">${esc(r.j.zoho_name)}</small>` : ''}</td>
       <td class="num">${r.j.stock_value != null ? money0(+r.j.stock_value) : '—'}</td><td class="wrap"><small>${esc(r.j.stock_items.map(i => i.name).join(', '))}</small></td>
       <td>${r.e && r.e.labour_hrs ? `${bar(r.worked, r.e.labour_hrs)} <small class="muted">${hrs(r.worked)} / ${hrs(r.e.labour_hrs)} h</small>` : '<small class="muted">no cost sheet</small>'}</td>
       <td>${r.next ? `${fmtDate(r.next.starts_at)} ${shortTime(r.next.starts_at)}` : '<span class="st late">Not scheduled</span>'}</td>
@@ -632,27 +640,85 @@ function renderNow() {
   const unschedT = techsOn.filter(t => !schedTechs.has(t.tech_id)), unschedS = openSubs.filter(s => !schedSubs.has(s.sub_id));
   const missing = allSh.filter(s => s.flags.includes('No clock-out') || s.flags.includes('No clock-in')).length;
   const alerts = [];
-  if (late) alerts.push(`<b>${late}</b> scheduled ${late > 1 ? 'people have' : 'person has'} not clocked in yet (more than 10 minutes after the shift start).`);
-  if (unschedT.length || unschedS.length) alerts.push(`Working but not on today's schedule: ${[...unschedT.map(t => esc(techName(t.tech_id)) + ' (' + esc(t.job) + ')'), ...unschedS.map(s => esc(subName(s.sub_id)) + ' (with ' + esc(techName(s.tech_id)) + ')')].join(', ')}.`);
-  if (missing) alerts.push(`<b>${missing}</b> sub-contractor shift${missing > 1 ? 's are' : ' is'} missing a clock-in or clock-out. Fix ${missing > 1 ? 'them' : 'it'} on the Sub shifts tab.`);
+  if (late) alerts.push(`Not clocked in yet (more than 10 minutes after the shift start): ${LATE.map(x => `<b data-who="${x.who}">${esc(whoName(x.who))}</b> <small class="muted">due ${shortTime(x.s.starts_at)}${x.s.job ? ', ' + esc(x.s.job) : ''}</small>`).join(', ')}.`);
+  if (unschedT.length || unschedS.length) alerts.push(`Working but not on today's schedule: ${[...unschedT.map(t => `<span data-who="tech:${t.tech_id}">${esc(techName(t.tech_id))}</span> (${esc(t.job)})`), ...unschedS.map(s => `<span data-who="sub:${s.sub_id}">${esc(subName(s.sub_id))}</span> (with ${esc(techName(s.tech_id))})`)].join(', ')}.`);
+  if (missing) alerts.push(`<b>${missing}</b> sub-contractor shift${missing > 1 ? 's are' : ' is'} missing a clock-in or clock-out. <a href="#" data-go="missing">Fix ${missing > 1 ? 'them' : 'it'} on Sub shifts ›</a>`);
   $('now-alerts').innerHTML = alerts.length ? `<div class="card" style="border-left:4px solid #e67e22;padding:10px 14px">${alerts.map(a => `<div style="margin:3px 0">⚠️ ${a}</div>`).join('')}</div>` : '';
   const hrsToday = techE.reduce((a, e) => a + (e.net || 0), 0) + subSh.reduce((a, s) => a + (s.net ?? (s.inMs && !s.outMs ? (nowMs - s.inMs) / 3.6e6 : 0)), 0);
   $('now-kpis').innerHTML = [
-    [groups.size, 'Jobs scheduled today'], [`${techsOn.length}<small style="font-size:14px;color:var(--muted)"> / ${schedTechs.size}</small>`, 'Techs on a job now / scheduled'],
-    [`${openSubs.length}<small style="font-size:14px;color:var(--muted)"> / ${schedSubs.size}</small>`, 'Subs clocked in now / scheduled'],
-    [late, 'Late / not in yet', late ? '#c0392b' : ''], [hrsToday.toFixed(1) + ' h', 'Hours worked today so far'], [missing, 'Missing punches', missing ? '#c0392b' : '']
-  ].map(([v, l, c]) => `<div class="kpi"><div class="v" ${c ? `style="color:${c}"` : ''}>${v}</div><div class="l">${l}</div></div>`).join('');
+    [groups.size, 'Jobs scheduled today', '', 'now-jobs'], [`${techsOn.length}<small style="font-size:14px;color:var(--muted)"> / ${schedTechs.size}</small>`, 'Techs on a job now / scheduled', '', 'now-techs'],
+    [`${openSubs.length}<small style="font-size:14px;color:var(--muted)"> / ${schedSubs.size}</small>`, 'Subs clocked in now / scheduled', '', 'now-table'],
+    [late, 'Late / not in yet', late ? '#c0392b' : '', 'late'], [hrsToday.toFixed(1) + ' h', 'Hours worked today so far', '', 'now-done'], [missing, 'Missing punches', missing ? '#c0392b' : '', 'missing']
+  ].map(([v, l, c, go]) => `<div class="kpi go" data-go="${go}" title="Click to see them"><div class="v" ${c ? `style="color:${c}"` : ''}>${v}</div><div class="l">${l}</div></div>`).join('');
   $('now-techs').innerHTML = techsOn.length ? `<table><tr><th>Tech</th><th>Job</th><th>Since</th><th>Time so far</th><th>Sub-contractors with them</th><th>Location</th></tr>` +
-    techsOn.sort((a, b) => techName(a.tech_id).localeCompare(techName(b.tech_id))).map(t => `<tr><td><b>${esc(techName(t.tech_id))}</b></td><td>${esc(t.job)}</td><td>${fmtDate(t.start_at)} ${fmtTime(t.start_at)}</td><td>${fmtDur(nowMs - new Date(t.start_at))}</td><td class="wrap">${esc(openSubs.filter(s => s.tech_id === t.tech_id).map(s => subName(s.sub_id)).join(', ')) || '<span class="muted">—</span>'}</td><td>${mapLink(t)}</td></tr>`).join('') + '</table>'
+    techsOn.sort((a, b) => techName(a.tech_id).localeCompare(techName(b.tech_id))).map(t => `<tr><td><b data-who="tech:${t.tech_id}">${esc(techName(t.tech_id))}</b></td><td>${esc(t.job)}</td><td>${fmtDate(t.start_at)} ${fmtTime(t.start_at)}</td><td>${fmtDur(nowMs - new Date(t.start_at))}</td><td class="wrap">${esc(openSubs.filter(s => s.tech_id === t.tech_id).map(s => subName(s.sub_id)).join(', ')) || '<span class="muted">—</span>'}</td><td>${mapLink(t)}</td></tr>`).join('') + '</table>'
     : '<p class="muted">No tech is on a job.</p>';
   $('now-table').innerHTML = openSubs.length ? `<table><tr><th>Sub-contractor</th><th>Tech</th><th>Job (tech's current job)</th><th>Since</th><th>Time so far</th><th>Location</th><th>Note</th></tr>` +
-    openSubs.map(s => { const o = techsOn.find(t => t.tech_id === s.tech_id); return `<tr><td><b>${esc(subName(s.sub_id))}</b></td><td>${esc(techName(s.tech_id))}</td><td>${o ? esc(o.job) : '<span class="st other">Tech not on a job</span>'}</td><td>${fmtDate(s.inMs)} ${fmtTime(s.inMs)}</td><td>${fmtDur(nowMs - s.inMs)}</td><td>${mapLink(s.in)}</td><td class="wrap">${esc(s.note)}</td></tr>`; }).join('') + '</table>'
+    openSubs.map(s => { const o = techsOn.find(t => t.tech_id === s.tech_id); return `<tr><td><b data-who="sub:${s.sub_id}">${esc(subName(s.sub_id))}</b></td><td><span data-who="tech:${s.tech_id}">${esc(techName(s.tech_id))}</span></td><td>${o ? esc(o.job) : '<span class="st other">Tech not on a job</span>'}</td><td>${fmtDate(s.inMs)} ${fmtTime(s.inMs)}</td><td>${fmtDur(nowMs - s.inMs)}</td><td>${mapLink(s.in)}</td><td class="wrap">${esc(s.note)}</td></tr>`; }).join('') + '</table>'
     : '<p class="muted">Nobody is clocked in.</p>';
-  const done = [...techE.filter(e => e.endMs).map(e => ({ who: techName(e.tech_id), role: 'Tech', job: jobLabel(e.job, e.job_so), a: e.startMs, b: e.endMs, h: e.net })),
-    ...subSh.filter(s => s.outMs && s.inMs).map(s => ({ who: subName(s.sub_id), role: 'Sub-contractor', job: 'with ' + techName(s.tech_id), a: s.inMs, b: s.outMs, h: s.net }))].sort((x, y) => x.a - y.a);
-  $('now-done').innerHTML = done.length ? `<table><tr><th>Name</th><th>Role</th><th>Job</th><th>From</th><th>To</th><th class="num">Hours</th></tr>${done.map(d => `<tr><td>${esc(d.who)}</td><td>${d.role}</td><td class="wrap">${esc(d.job)}</td><td>${fmtTime(d.a)}</td><td>${fmtTime(d.b)}</td><td class="num">${fmtHours(d.h)}</td></tr>`).join('')}</table>` : '<p class="muted">Nothing finished yet today.</p>';
+  const done = [...techE.filter(e => e.endMs).map(e => ({ pid: 'tech:' + e.tech_id, who: techName(e.tech_id), role: 'Tech', job: jobLabel(e.job, e.job_so), a: e.startMs, b: e.endMs, h: e.net })),
+    ...subSh.filter(s => s.outMs && s.inMs).map(s => ({ pid: 'sub:' + s.sub_id, who: subName(s.sub_id), role: 'Sub-contractor', job: 'with ' + techName(s.tech_id), a: s.inMs, b: s.outMs, h: s.net }))].sort((x, y) => x.a - y.a);
+  $('now-done').innerHTML = done.length ? `<table><tr><th>Name</th><th>Role</th><th>Job</th><th>From</th><th>To</th><th class="num">Hours</th></tr>${done.map(d => `<tr><td><span data-who="${d.pid}">${esc(d.who)}</span></td><td>${d.role}</td><td class="wrap">${esc(d.job)}</td><td>${fmtTime(d.a)}</td><td>${fmtTime(d.b)}</td><td class="num">${fmtHours(d.h)}</td></tr>`).join('')}</table>` : '<p class="muted">Nothing finished yet today.</p>';
 }
 $('btn-now-refresh').onclick = () => refresh();
+let NOWST = new Map(), LATE = [];
+const whoName = pid => { const [t, id] = pid.split(':'); return t === 'sub' ? subName(Number(id)) : techName(Number(id)); };
+function goTab(tab) { document.querySelector(`#tabs [data-tab="${tab}"]`).click(); window.scrollTo(0, 0); }
+// open a job's detail in Job hours (all time)
+async function openJobHours(id) {
+  goTab('match'); $('jh-period').value = 'all'; await loadJobHours();
+  const j = JH && JH.jobs.find(x => x.job_id == id);
+  if (j) openJobDetail(j); else toast('No hours have been worked on this job yet.', 4000);
+}
+// person card: today's schedule, what they did today, quick fixes
+function openWho(pid) {
+  const [t, sid] = pid.split(':'), id = Number(sid), isSub = t === 'sub', td = today(), p = (isSub ? D.subs : D.techs).find(x => x.id === id) || {};
+  const sh = (D.shifts || []).filter(s => caymanDay(s.starts_at) === td && (isSub ? (s.sub_ids || []).includes(id) : s.tech_id === id)).sort((a, b) => new Date(a.starts_at) - new Date(b.starts_at));
+  const status = NOWST.get(pid) || '';
+  let act = '';
+  if (isSub) {
+    const ps = buildShifts(D.punches).filter(s => s.sub_id === id && s.day === td);
+    act = ps.length ? `<table><tr><th>With tech</th><th>In</th><th>Out</th><th class="num">Hours</th></tr>${ps.map(s => `<tr><td>${esc(techName(s.tech_id))}</td>
+      <td>${s.in ? `<a href="#" data-edit="${s.in.id}">${fmtTime(s.inMs)}</a>` : '<span class="st late">missing</span>'}</td><td>${s.out ? `<a href="#" data-edit="${s.out.id}">${fmtTime(s.outMs)}</a>` : s.in ? '<span class="st in">still in</span>' : ''}</td><td class="num">${fmtHours(s.net)}</td></tr>`).join('')}</table>` : '<p class="muted">No clock-in today.</p>';
+  } else {
+    const te = techEntries(D.tech_time).filter(e => e.tech_id === id && e.day === td);
+    act = te.length ? `<table><tr><th>Job</th><th>Start</th><th>End</th><th class="num">Hours</th></tr>${te.map(e => `<tr><td>${esc(jobLabel(e.job, e.job_so))}</td>
+      <td><a href="#" data-ttedit="${e.id}">${fmtTime(e.startMs)}</a></td><td>${e.endMs ? fmtTime(e.endMs) : '<span class="st in">on the job now</span>'}</td><td class="num">${fmtHours(e.net)}</td></tr>`).join('')}</table>` : '<p class="muted">Hasn\'t started a job today.</p>';
+  }
+  const firstSh = sh[0];
+  $('who-body').innerHTML = `<h2 style="margin:0">${isSub ? '🔧' : '👷'} ${esc(p.name || '?')}</h2>
+    <p class="muted" style="margin:2px 0 0">${isSub ? 'Sub-contractor' : 'Tech'}${p.rate != null ? ' · ' + money(+p.rate) + '/h' : ''}${p.has_pin ? '' : ' · no PIN set yet'}${p.active === false ? ' · <b>hidden</b>' : ''} ${status}</p>
+    <h3>Scheduled today</h3>${sh.length ? `<table><tr><th>Time</th><th>Job</th><th>Work to do</th><th></th></tr>${sh.map(s => `<tr><td>${shortTime(s.starts_at)} – ${shortTime(s.ends_at)}${s.published ? '' : '<br><small style="color:#b7950b">draft</small>'}</td>
+      <td>${s.job_id ? `<span data-jobopen="${s.job_id}">${esc(s.job)}</span>` : esc(s.job || 'No job')}${isSub && s.tech ? `<br><small class="muted">with <span data-who="tech:${s.tech_id}">${esc(s.tech)}</span></small>` : ''}${!isSub && s.subs && s.subs.length ? `<br><small class="muted">with ${s.sub_ids.map((x, i) => `<span data-who="sub:${x}">${esc(s.subs[i])}</span>`).join(', ')}</small>` : ''}</td>
+      <td class="wrap"><small>${esc(s.note || '')}</small></td><td><button class="btn sm" type="button" data-whoshift="${s.id}">Edit shift</button></td></tr>`).join('')}</table>` : '<p class="muted">Not on today\'s schedule.</p>'}
+    <h3>Today's ${isSub ? 'clock-ins' : 'job time'}</h3>${act}
+    <div class="row" style="flex-wrap:wrap;gap:6px;margin-top:10px">
+      ${isSub ? `<button class="btn" type="button" data-fix="in" data-sub="${id}" data-tech="${(firstSh && firstSh.tech_id) || ''}" data-day="${td}">+ Add missing clock-in</button>` : `<button class="btn" type="button" data-whoaddtt="${id}">+ Add tech time</button>`}
+      <button class="btn" type="button" data-whoall="${pid}">See all their ${isSub ? 'shifts' : 'time'} this week ›</button>
+      <button class="btn" type="button" data-whoedit="${pid}">Edit person</button></div>`;
+  if (!$('dlg-who').open) $('dlg-who').showModal();
+}
+async function nowGo(go) {
+  if (go === 'late') { if (!LATE.length) { toast('Everyone scheduled has clocked in.'); return; } if (LATE.length === 1) return openWho(LATE[0].who);
+    $('who-body').innerHTML = `<h2 style="margin:0">Not clocked in yet</h2><p class="muted">More than 10 minutes after their shift start. Click a name for details.</p><table><tr><th>Name</th><th>Due</th><th>Job</th></tr>${LATE.map(x => `<tr><td><b data-who="${x.who}">${esc(whoName(x.who))}</b></td><td>${shortTime(x.s.starts_at)}</td><td>${esc(x.s.job || '')}</td></tr>`).join('')}</table>`;
+    $('dlg-who').showModal(); return; }
+  if (go === 'missing') { goTab('shifts'); $('f-issues').checked = true; renderAll(); return; }
+  const el = $(go); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+document.addEventListener('click', async e => {
+  const w = e.target.closest('[data-who], [data-jobopen], [data-go], [data-whoshift], [data-whoaddtt], [data-whoall], [data-whoedit]'); if (!w) return;
+  e.preventDefault();
+  const close = () => { if ($('dlg-who').open) $('dlg-who').close(); };
+  if (w.dataset.who) return openWho(w.dataset.who);
+  if (w.dataset.jobopen) { close(); return openJobHours(w.dataset.jobopen); }
+  if (w.dataset.go) return nowGo(w.dataset.go);
+  if (w.dataset.whoshift) { close(); goTab('sched'); $('sched-span').value = 'week'; schedBack = 0; await loadSched(); const s = SCHED.shifts.find(x => x.id == w.dataset.whoshift); if (s) openShift(s); return; }
+  if (w.dataset.whoaddtt) { close(); openTT(null); $('dt-tech').value = w.dataset.whoaddtt; return; }
+  if (w.dataset.whoall) { close(); const [t] = w.dataset.whoall.split(':'); goTab(t === 'sub' ? 'shifts' : 'techtime'); $('f-q').value = whoName(w.dataset.whoall); setPeriod('week', today()); await refresh(); return; }
+  if (w.dataset.whoedit) { close(); const [t, id] = w.dataset.whoedit.split(':'); goTab('people'); openPerson(t, id); }
+});
+// the add-punch / edit-punch / tech time dialogs open on top of the person card: close it first
+['dlg-punch', 'dlg-tt'].forEach(id => { const d = $(id); if (d) d.addEventListener('close', () => { if (NOWST && $('dlg-who').open) $('dlg-who').close(); }); });
 $('now-ready').addEventListener('click', async e => { const b = e.target.closest('[data-schedjob]'); if (!b) return;
   document.querySelector('#tabs [data-tab="sched"]').click(); $('sched-span').value = 'week'; schedBack = 0; await loadSched(); openShift(null, { job: b.dataset.schedjob, day: today() }); });
 const mapLink = p => p && p.lat ? `<a target="_blank" href="https://maps.google.com/?q=${p.lat},${p.lng}">map</a>` : '<span class="muted">–</span>';
