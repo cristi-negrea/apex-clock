@@ -1,7 +1,7 @@
 name: Attendance checks
 on:
   push:
-    branches: [clock-timesheets-review, 'batch5-*', 'batch6-*']
+    branches: [clock-timesheets-review, 'batch4-*', 'batch5-*', 'batch6-*']
   workflow_dispatch:
 permissions:
   contents: read

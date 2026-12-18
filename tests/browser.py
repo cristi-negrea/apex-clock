@@ -6,7 +6,7 @@ def hour(h):return day+'T%02d:00:00-05:00'%h
 t=dict(id=1,name='Alex Example',active=True,has_pin=True)
 s=dict(t,id=2,name='Jamie Test')
 job=dict(id=3,name='Warehouse',active=True,stock_items=[])
-shift=dict(id=10,starts_at=hour(7),ends_at=hour(16),tech_id=1,job_id=3,job=job['name'],tech=t['name'],sub_ids=[2],subs=[s['name']],published=True,break_min=60)
+shift=dict(id=10,revision=1,confirmed=0,site="123 Demo Road",starts_at=hour(7),ends_at=hour(16),tech_id=1,job_id=3,job=job['name'],tech=t['name'],sub_ids=[2],subs=[s['name']],published=True,break_min=60)
 entry=dict(id=10,tech_id=1,start_at=hour(7),end_at=hour(16),job_id=3,job=job['name'],break_min=60)
 punches=[dict(id=i,tech_id=1,sub_id=2,kind=k,at=hour(h),break_min=b) for i,k,h,b in [(1,'in',7,0),(2,'out',16,60)]]
 data=dict(techs=[t],subs=[s],shifts=[shift],punches=punches,tech_time=[entry],open_tech_time=[],events=[],jobs=[job])
@@ -15,7 +15,7 @@ def handle(route):
  url=route.request.url
  if url.startswith('http://127.0.0.1:'):return route.continue_()
  resp={}
- if url.endswith('clock_staff_sheet'):resp=dict(data,**(t if who=='tech' else s),kind=who,entries=[entry],requests=[],crew=[],tech_names={'1':t['name']})
+ if url.endswith('clock_staff_sheet'):resp=dict(data,**(t if who=='tech' else s),kind=who,entries=[entry],requests=[],crew=[s],tech_names={'1':t['name']})
  if url.endswith('clock_admin_data') or url.endswith('clock_office_sheet'):resp=data
  if url.endswith('clock_review'):
   args=route.request.post_data_json
@@ -116,3 +116,45 @@ with sync_playwright() as p:
  page.wait_for_selector('#cadence')
  assert not errors
  print('Job performance, schedule and exports passed')
+ page.click('[data-tab=sched]')
+ page.wait_for_selector('#planning summary')
+ page.select_option('#sched-span','month')
+ page.wait_for_selector('.mchip[draggable=true]')
+ assert page.evaluate("planConflicts([SCHED.shifts[0],{...SCHED.shifts[0],tech_id:3,id:11}],[]).size")==2
+ assert page.evaluate("planConflicts([SCHED.shifts[0],{...SCHED.shifts[0],id:11,starts_at:SCHED.shifts[0].ends_at,ends_at:new Date(Date.parse(SCHED.shifts[0].ends_at)+3600000).toISOString()}],[]).size")==0
+ with page.expect_request('**/clock_plan_save') as req:
+  page.evaluate("""()=>{
+    const from=document.querySelector('.mchip'),to=[...document.querySelectorAll('td[data-mday]')].find(x=>!x.contains(from));
+    const dataTransfer=new DataTransfer();
+    for(const [target,type] of [[from,'dragstart'],[to,'dragover'],[to,'drop']])target.dispatchEvent(new DragEvent(type,{bubbles:true,dataTransfer}));
+  }""")
+ assert req.value.post_data_json['p_rows'][0]['p_id']==10
+ page.evaluate("openShift(null,{job:3,tech:1,sub:2})")
+ page.fill('#series','3')
+ page.fill('#ds-site','Demo address')
+ page.once('dialog',lambda d:d.accept())
+ with page.expect_request('**/clock_plan_save') as req:
+  page.click('#ds-save')
+ rows=req.value.post_data_json['p_rows']
+ assert len(rows)==3 and rows[0]['p_subs']==[2] and rows[2]['site']=='Demo address',rows
+ who='tech'
+ entry['end_at']=None
+ page.set_viewport_size({'width':390,'height':844})
+ page.goto('http://127.0.0.1:8034/')
+ page.wait_for_selector('#elapsed')
+ page.click('[data-act=show-switch]')
+ page.uncheck('#moveCrew input')
+ assert page.evaluate('switchSelection().p_follow')==[]
+ page.click('[data-tab=sched]')
+ assert 'destination=123%20Demo%20Road' in page.get_attribute('#sched-list a','href')
+ with page.expect_request('**/clock_staff_plan') as req:
+  page.click('[data-confirmshift]')
+ assert req.value.post_data_json['p_action']=='confirm'
+ page.click('#availability summary')
+ page.fill('#planFrom','2030-10-15T07:00')
+ page.fill('#planTo','2030-10-15T16:00')
+ page.click('#planForm button')
+ page.wait_for_selector('#planMessage:has-text("Sent")')
+ assert page.evaluate('document.documentElement.scrollWidth')<=390
+ assert not errors
+ print('Scheduling, recurring crew, drag, switch, directions and request checks passed')
