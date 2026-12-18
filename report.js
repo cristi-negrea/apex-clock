@@ -27,7 +27,7 @@ function buildShifts(punches, nowMs = Date.now()) {
 }
 function mk(sub, pin, pout, flag) {
   const inMs = pin ? new Date(pin.at).getTime() : null, outMs = pout ? new Date(pout.at).getTime() : null;
-  const brk = pout ? pout.break_min : 0;
+  const brk = pout?.break_min || 0;
   const gross = inMs && outMs ? (outMs - inMs) / 3.6e6 : null;
   const net = gross == null ? null : Math.max(0, gross - brk / 60);
   const flags = [];
@@ -150,34 +150,61 @@ function wiwBlocks(rows, map) {
 
 // Split each sub shift across the jobs the tech logged at the same time.
 // Break is taken off proportionally across the jobs (and unmatched time).
-function matchJobs(shifts, blocks, techKeyById) {
-  const lines = [];
-  for (const s of shifts) {
-    if (s.inMs == null || s.outMs == null) {
-      lines.push({ shift: s, job: '— incomplete punch —', hours: null, flag: s.flags[0] });
-      continue;
+// Allocate the day's lunch once, using combined published durations per job.
+function clockLunch(parts, schedules, minutes) {
+  const plan = new Map();
+  for(const s of schedules) {
+    if(!s.published || !s.job_id) continue;
+    const label=jobLabel(s.job,s.job_so);
+    plan.set(label,(plan.get(label)||0)+(+new Date(s.ends_at)-new Date(s.starts_at)));
+  }
+  const longest=Math.max(...plan.values());
+  let winners=[...plan.keys()].filter(j=>plan.get(j)===longest).sort();
+  const ranked=[...parts].sort((a,b)=>b.hours-a.hours);
+  let review=false, left=minutes/60;
+  function consume(list,amount) {
+    for(const row of list) {
+      const take=Math.min(amount,row.hours);
+      row.hours-=take; left-=take; amount-=take;
+      if(amount<1e-9) break;
     }
-    const key = techKeyById(s.tech_id);
-    const mine = blocks.filter(b => b.techKey === key && b.endMs > s.inMs && b.startMs < s.outMs)
-      .sort((a, b) => a.startMs - b.startMs);
-    const grossMs = s.outMs - s.inMs, ratio = grossMs > 0 ? (s.net * 3.6e6) / grossMs : 0;
-    // merge overlap per job, avoid double counting if tech blocks overlap each other
-    let cursor = s.inMs; const perJob = new Map(); let matched = 0;
-    for (const b of mine) {
-      const a = Math.max(cursor, b.startMs, s.inMs), z = Math.min(b.endMs, s.outMs);
-      if (z > a) { perJob.set(b.job, (perJob.get(b.job) || 0) + (z - a)); matched += z - a; cursor = z; }
+  }
+  for(const job of winners) consume(ranked.filter(x=>x.job===job),minutes/60/winners.length);
+  if(left>1e-9) { review=true; consume(ranked,left); }
+  if(review && ranked.length) ranked[0].flag=[ranked[0].flag,'Check lunch allocation'].filter(Boolean).join(' · ');
+}
+
+function matchJobs(shifts,blocks,techKeyById,schedules=[]) {
+  const lines=[], days=new Map();
+  for(const s of shifts){
+    const flag=s.flags.filter(f=>f!=='Edited').join(' · ');
+    if (s.inMs==null || s.outMs==null) {
+      lines.push({shift:s,job:'— incomplete punch —',hours:null,flag}); continue;
     }
-    if (!mine.length) {
-      lines.push({ shift: s, job: '— no tech job found —', hours: s.net, flag: 'Tech has no job time' });
-      continue;
+    const key=s.sub_id+'_'+s.day;
+    if(!days.has(key)) days.set(key,{parts:[],minutes:0,s});
+    const day=days.get(key);
+    day.minutes+=s.breakMin||0;
+    let cursor=s.inMs,first=true;
+    function add(job,end,issue=''){
+      if(end<=cursor)return;
+      const item={shift:s,job,startMs:cursor,hours:(end-cursor)/36e5,flag:[first&&flag,issue].filter(Boolean).join(' · ')};
+      lines.push(item); day.parts.push(item); cursor=end; first=false;
     }
-    for (const [job, ms] of perJob) lines.push({ shift: s, job, hours: ms * ratio / 3.6e6, flag: null });
-    const un = grossMs - matched;
-    if (un > 60000) lines.push({ shift: s, job: '— outside tech jobs —', hours: un * ratio / 3.6e6, flag: 'Unallocated' });
+    const mine=blocks.filter(b=>b.techKey===techKeyById(s.tech_id)&&b.endMs>s.inMs&&b.startMs<s.outMs).sort((a,b)=>a.startMs-b.startMs);
+    for(const b of mine){
+      add('— outside tech jobs —',b.startMs,'Unallocated');
+      add(b.job,Math.min(s.outMs,b.endMs));
+    }
+    add(mine.length?'— outside tech jobs —':'— no tech job found —',s.outMs,mine.length?'Unallocated':'Tech has no job time');
+  }
+  for(const {parts,minutes,s} of days.values()){
+    const all=schedules.filter(t=>t.published&&caymanDay(t.starts_at)===s.day);
+    const own=all.filter(t=>t.sub_ids?.includes(s.sub_id));
+    clockLunch(parts,own.length?own:all.filter(t=>parts.some(x=>x.shift.tech_id===t.tech_id)),minutes);
   }
   return lines;
 }
-
 // Tech job entries (from the app) with hours and problem flags.
 function techEntries(entries, nowMs = Date.now()) {
   return [...entries].sort((a, b) => new Date(a.start_at) - new Date(b.start_at) || a.id - b.id).map(e => {
@@ -187,7 +214,7 @@ function techEntries(entries, nowMs = Date.now()) {
     const gross = ((endMs || nowMs) - startMs) / 3.6e6;
     if (gross > 14) flags.push('Over 14h');
     if (e.edited) flags.push('Edited');
-    const net = endMs ? Math.max(0, gross - (e.break_min || 0) / 60) : (flags[0] === 'Still on job' ? gross : null);
+    const net = endMs ? Math.max(0, gross - (e.break_min || 0) / 60) : null;
     return { ...e, startMs, endMs, day: caymanDay(startMs), breakMin: e.break_min || 0, gross, net, flags };
   });
 }
@@ -222,7 +249,7 @@ function hoursReport(data, opts, names) {
   const inDay = d => d >= from && d <= to;
   const tt = techEntries(data.tech_time).filter(e => inDay(e.day));
   const shifts = buildShifts(data.punches).filter(s => inDay(s.day));
-  const subLines = matchJobs(shifts, appBlocks(data.tech_time), id => String(id));
+  const subLines = matchJobs(shifts, appBlocks(data.tech_time), id => String(id), data.shifts);
   const wantTech = id => person === '' || person === 'techs' || person === 'tech:' + id;
   const wantSub = id => person === '' || person === 'subs' || person === 'sub:' + id;
   const lines = [];
@@ -252,9 +279,9 @@ function jobCosting(data, opts, labour, names) {
     const job = jobLabel(e.job, e.job_so); if (e.job_id) jobIdByLabel.set(job, e.job_id);
     if (e.net != null && e.net > 0) segs.push({ pid: 'tech:' + e.tech_id, role: 'Tech', name: names.tech(e.tech_id), day: e.day, startMs: e.startMs, hours: e.net, job });
   });
-  matchJobs(buildShifts(data.punches), appBlocks(data.tech_time), id => String(id)).forEach(l => {
+  matchJobs(buildShifts(data.punches), appBlocks(data.tech_time), id => String(id), data.shifts).forEach(l => {
     if (l.hours == null || l.hours <= 0) return;
-    segs.push({ pid: 'sub:' + l.shift.sub_id, role: 'Sub', name: names.sub(l.shift.sub_id), day: l.shift.day, startMs: l.shift.inMs, hours: l.hours, job: l.job, tech: names.tech(l.shift.tech_id) });
+    segs.push({ pid: 'sub:' + l.shift.sub_id, role: 'Sub', name: names.sub(l.shift.sub_id), day: l.shift.day, startMs: l.startMs ?? l.shift.inMs, hours: l.hours, job: l.job, tech: names.tech(l.shift.tech_id) });
   });
   // overtime: per person, in time order, hours past the weekly or daily limit
   const byP = new Map(); segs.forEach(x => { if (!byP.has(x.pid)) byP.set(x.pid, []); byP.get(x.pid).push(x); });
