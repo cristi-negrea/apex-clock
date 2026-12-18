@@ -407,6 +407,7 @@
 <dialog id="dlg-person"><form class="form" method="dialog">
   <h2 id="pp-title"></h2>
   <label>Name<input type="text" id="pp-name"></label>
+  <label>Cost per hour ($) <small class="muted">used for job labour cost; overtime is 1.5×</small><input type="number" id="pp-rate" min="0" step="0.01" inputmode="decimal"></label>
   <label id="pp-pinwrap">PIN (4 digits). Leave empty to keep, type 0 to clear it.<input type="tel" id="pp-pin" maxlength="4" inputmode="numeric"></label>
   <label style="display:flex;gap:8px;align-items:center;color:inherit;font-size:14px"><input type="checkbox" id="pp-active"> Active (shows on the punch page)</label>
   <div class="row"><button class="btn" value="cancel">Cancel</button><button class="btn pri" type="button" id="pp-save">Save</button></div>
@@ -740,24 +741,25 @@ $('btn-run').onclick = async () => {
 
 // ---------- people ----------
 function renderPeople() {
-  $('subs-table').innerHTML = `<table><tr><th>Name</th><th>PIN</th><th>Active</th><th></th></tr>` + D.subs.map(s =>
-    `<tr><td>${esc(s.name)}</td><td>${s.has_pin ? 'Set' : '<span class="muted">none</span>'}</td><td><label style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" data-active="sub:${s.id}" ${s.active ? 'checked' : ''}>${s.active ? 'Active' : '<span class="muted">Hidden</span>'}</label></td><td><button class="btn sm" data-person="sub" data-id="${s.id}">Edit</button></td></tr>`).join('') + '</table>';
+  $('subs-table').innerHTML = `<table><tr><th>Name</th><th class="num">Cost/h</th><th>PIN</th><th>Active</th><th></th></tr>` + D.subs.map(s =>
+    `<tr><td>${esc(s.name)}</td><td class="num">${s.rate != null ? money(+s.rate) : '<span class="muted">—</span>'}</td><td>${s.has_pin ? 'Set' : '<span class="muted">none</span>'}</td><td><label style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" data-active="sub:${s.id}" ${s.active ? 'checked' : ''}>${s.active ? 'Active' : '<span class="muted">Hidden</span>'}</label></td><td><button class="btn sm" data-person="sub" data-id="${s.id}">Edit</button></td></tr>`).join('') + '</table>';
   renderJobs();
-  $('techs-table').innerHTML = `<table><tr><th>Name</th><th>PIN</th><th>Active</th><th></th></tr>` + D.techs.map(t =>
-    `<tr><td>${esc(t.name)}</td><td>${t.has_pin ? 'Set' : '<span class="muted">not yet</span>'}</td><td><label style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" data-active="tech:${t.id}" ${t.active ? 'checked' : ''}>${t.active ? 'Active' : '<span class="muted">Hidden</span>'}</label></td><td><button class="btn sm" data-person="tech" data-id="${t.id}">Edit</button></td></tr>`).join('') + '</table>';
+  $('techs-table').innerHTML = `<table><tr><th>Name</th><th class="num">Cost/h</th><th>PIN</th><th>Active</th><th></th></tr>` + D.techs.map(t =>
+    `<tr><td>${esc(t.name)}</td><td class="num">${t.rate != null ? money(+t.rate) : '<span class="muted">not set</span>'}</td><td>${t.has_pin ? 'Set' : '<span class="muted">not yet</span>'}</td><td><label style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" data-active="tech:${t.id}" ${t.active ? 'checked' : ''}>${t.active ? 'Active' : '<span class="muted">Hidden</span>'}</label></td><td><button class="btn sm" data-person="tech" data-id="${t.id}">Edit</button></td></tr>`).join('') + '</table>';
 }
 function openPerson(type, id) {
   const p = id ? (type === 'sub' ? D.subs : D.techs).find(x => x.id == id) : { name: '', active: true };
   editingP = { type, id: id ? Number(id) : null };
   $('pp-title').textContent = (id ? 'Edit ' : 'Add ') + (type === 'sub' ? 'sub-contractor' : 'tech');
   $('pp-name').value = p.name; $('pp-active').checked = p.active; $('pp-pin').value = '';
+  $('pp-rate').value = id ? (p.rate ?? '') : (type === 'sub' ? 18 : '');
   $('dlg-person').showModal();
 }
 $('pp-save').onclick = async () => {
   const pinIn = $('pp-pin').value.trim();
   try {
     await rpc('clock_admin_save_person', { p_code: CODE, p_type: editingP.type, p_id: editingP.id, p_name: $('pp-name').value, p_active: $('pp-active').checked,
-      p_pin: pinIn === '' ? null : pinIn === '0' ? '' : pinIn });
+      p_pin: pinIn === '' ? null : pinIn === '0' ? '' : pinIn, p_rate: $('pp-rate').value.trim() });
   } catch (e) { toast(e.message); return; }
   $('dlg-person').close(); toast('Saved'); refresh();
 };
@@ -945,6 +947,10 @@ const jobRec = j => j.job_id ? D.jobs.find(x => x.id === j.job_id) : null;
 const estOf = rec => rec && rec.estimate && rec.estimate.sheets ? estimateTotals(rec.estimate.sheets) : null;
 const jobRate = rec => { const c = (rec && rec.calc) || {}, e = estOf(rec); return +c.rate || (e && e.labour_hrs ? e.rate : 0) || +LAB.tech_reg || 0; };
 const labourAt = (j, rate) => j ? j.reg * rate + j.ot * rate * 1.5 : 0;
+// each person's own cost per hour (Staff & Jobs Setup); anyone without one uses the fallback rate
+const personRate = pid => { const [t, id] = String(pid).split(':'), p = (t === 'sub' ? D.subs : D.techs).find(x => String(x.id) === id); return p && p.rate != null && p.rate !== '' ? +p.rate : null; };
+const actualLabour = (j, fb) => { if (!j) return 0; let c = 0; for (const p of j.people.values()) { const r = personRate(p.pid) ?? fb; c += p.reg * r + p.ot * r * 1.5; } return c; };
+const unratedHrs = j => j ? [...j.people.values()].filter(p => personRate(p.pid) == null).reduce((a, p) => a + p.hours, 0) : 0;
 const jobValue = rec => { if (!rec) return null; const c = rec.calc || {}, e = estOf(rec); return c.value != null && c.value !== '' ? +c.value : rec.zoho_total != null ? +rec.zoho_total : e ? e.total : null; };
 const matActual = rec => { if (!rec) return null; const c = rec.calc || {}; return c.materials != null && c.materials !== '' ? +c.materials : rec.stock_value != null ? +rec.stock_value : null; };
 const bar = (used, cap) => { const p = cap ? used / cap : 0, c = p > 1 ? '#c0392b' : p > .85 ? '#e67e22' : '#27ae60';
@@ -966,12 +972,12 @@ function renderJobList() {
   const q = $('jh-q').value.trim().toLowerCase();
   const list = JH.jobs.filter(j => !q || (j.job + ' ' + ((jobRec(j) || {}).zoho_name || '')).toLowerCase().includes(q));
   const T = k => list.reduce((a, j) => a + j[k], 0);
-  const cost = j => { const rec = jobRec(j); return rec ? labourAt(j, jobRate(rec)) : j.cost; };
+  const cost = j => { const rec = jobRec(j); return actualLabour(j, rec ? jobRate(rec) : +LAB.tech_reg || 0); };
   $('jh-list').innerHTML = `<div class="kpis">${[[hrs(T('hours')) + ' h', 'Hours on jobs'], [hrs(T('reg')) + ' h', 'Regular'], [hrs(T('ot')) + ' h', 'Overtime'], [money0(list.reduce((a, j) => a + cost(j), 0)), 'Labour cost'], [list.filter(j => !j.unallocated).length, 'Jobs worked']]
       .map(([v, l]) => `<div class="kpi"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('')}</div>
     <div class="card" style="padding:0">${list.length ? `<table class="jt"><tr><th>Job</th><th>Crew</th><th class="num">Hours<br><small>this period</small></th><th class="num">OT h</th><th class="num">Labour cost</th><th>Hours used<br><small>all time vs cost sheet</small></th><th class="num">Materials</th><th class="num">Job value</th><th class="num">Margin<br><small>so far</small></th><th></th></tr>
       ${list.map((j, i) => { const rec = jobRec(j), e = estOf(rec), all = rec ? ALLJ.get(rec.id) : null, v = jobValue(rec), m = matActual(rec);
-        const tc = all ? labourAt(all, jobRate(rec)) + (m || 0) + (e ? e.bucking : 0) + (+((rec.calc || {}).other) || 0) : null;
+        const tc = all ? actualLabour(all, jobRate(rec)) + (m || 0) + (e ? e.bucking : 0) + (+((rec.calc || {}).other) || 0) : null;
         return `<tr class="${j.unallocated ? 'un' : 'click'}" data-jh="${i}">
         <td class="wrap"><b>${esc(j.job)}</b> ${rec && rec.stock_items && rec.stock_items.length ? '<span class="tag stock" title="Materials in stock in Zoho">📦 in stock</span>' : ''}${e ? '<span class="tag est" title="Cost sheet uploaded">📄 cost sheet</span>' : ''}${rec && rec.zoho_name && rec.zoho_name !== rec.name ? `<br><small class="muted">${esc(rec.zoho_name)}</small>` : ''}${j.unallocated ? '<br><small class="muted">time that could not be put on a job</small>' : ''}</td>
         <td>${[...j.people.values()].filter(p => p.role === 'Tech').length} tech · ${[...j.people.values()].filter(p => p.role === 'Sub').length} sub<br><small class="muted">${j.days.size} day${j.days.size > 1 ? 's' : ''}</small></td>
@@ -980,7 +986,7 @@ function renderJobList() {
         <td class="num">${m != null ? money0(m) : '<span class="muted">—</span>'}</td>
         <td class="num">${v != null ? money0(v) : '<span class="muted">—</span>'}</td><td class="num">${v && tc != null ? `<b style="color:${v - tc >= 0 ? 'var(--green)' : '#c0392b'}">${pct((v - tc) / v)}</b>` : '—'}</td><td>${j.unallocated ? '' : '›'}</td></tr>`; }).join('')}</table>`
       : '<p class="muted" style="padding:16px">No job hours in this period.</p>'}</div>
-    <p class="muted">Click a job to upload its cost sheet and compare the estimate with what actually happened. Labour cost uses each job's own rate from its cost sheet (overtime at 1.5×). Overtime is counted per person: hours past ${LAB.ot_week || '—'} h in a week${+LAB.ot_day ? ` or ${LAB.ot_day} h in a day` : ''}. Materials are the job's stock in Zoho unless you enter them.</p>`;
+    <p class="muted">Click a job to upload its cost sheet and compare the estimate with what actually happened. Labour cost uses each person's cost per hour from Staff &amp; Jobs Setup (overtime at 1.5×); anyone without one is costed at the job's cost sheet rate. Overtime is counted per person: hours past ${LAB.ot_week || '—'} h in a week${+LAB.ot_day ? ` or ${LAB.ot_day} h in a day` : ''}. Materials are the job's stock in Zoho unless you enter them.</p>`;
 }
 $('jh-list').addEventListener('click', e => { const tr = e.target.closest('tr.click'); if (tr) openJobDetail(JH.jobs[Number(tr.dataset.jh)]); });
 let PENDING_EST = null;
@@ -1004,19 +1010,19 @@ function openJobDetail(j, allTime) {
       <div id="jd-cmp"></div>
       <div class="rates noprint" style="margin-top:10px">
         <label>Job value ($)<input type="number" step="0.01" min="0" id="jc-value" value="${calc.value ?? ''}" placeholder="${rec.zoho_total != null ? 'Zoho SO ' + money0(+rec.zoho_total) : ''}"></label>
-        <label>Labour rate ($/h)<input type="number" step="0.01" min="0" id="jc-rate" value="${calc.rate ?? ''}" placeholder="${jobRate({ ...rec, calc: {} }) || ''}"></label>
+        <label>Rate for anyone with no cost/h ($)<input type="number" step="0.01" min="0" id="jc-rate" value="${calc.rate ?? ''}" placeholder="${jobRate({ ...rec, calc: {} }) || ''}"></label>
         <label>Actual materials ($)<input type="number" step="0.01" min="0" id="jc-mat" value="${calc.materials ?? ''}" placeholder="${rec.stock_value != null ? 'Zoho stock ' + money0(+rec.stock_value) : 'not in stock'}"></label>
         <label>Other costs ($)<input type="number" step="0.01" min="0" id="jc-other" value="${calc.other ?? ''}"></label>
         <label>Work complete (%)<input type="number" step="5" min="0" max="100" id="jc-pct" value="${calc.pct ?? ''}" placeholder="e.g. 60"></label>
       </div>
-      <p class="muted" style="font-size:12px;margin:6px 0">Leave a box empty to use the Zoho figure or the cost sheet. Overtime hours cost 1.5 × the labour rate.</p>
+      <p class="muted" style="font-size:12px;margin:6px 0">Leave a box empty to use the Zoho figure or the cost sheet. Overtime hours cost 1.5 × each person's rate.</p>
       <div style="display:flex;gap:8px;justify-content:flex-end" class="noprint"><button class="btn pri" id="jc-save">Save for this job</button></div>
     </div>` : ''}
     <div class="kpis">${[[hrs(j.hours) + ' h', 'Hours (' + (allTime ? 'all time' : 'this period') + ')'], [hrs(j.reg) + ' h', 'Regular'], [hrs(j.ot) + ' h', 'Overtime'], [j.days.size, 'Days worked'], [people.length, 'People']]
       .map(([v, l]) => `<div class="kpi"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('')}</div>
     <div class="jgrid">
-      <div class="card"><h2>Who worked on it</h2><table><tr><th>Name</th><th>Role</th><th>Days</th><th class="num">Regular</th><th class="num">OT</th><th class="num">Total</th></tr>
-        ${people.map(p => `<tr><td>${esc(p.name)}</td><td>${p.role === 'Sub' ? 'Sub-contractor' : 'Tech'}</td><td>${p.days.size}</td><td class="num">${hrs(p.reg)}</td><td class="num ${p.ot > 0 ? 'otc' : ''}">${hrs(p.ot)}</td><td class="num"><b>${hrs(p.hours)}</b></td></tr>`).join('')}</table></div>
+      <div class="card"><h2>Who worked on it</h2><table><tr><th>Name</th><th>Role</th><th>Days</th><th class="num">Regular</th><th class="num">OT</th><th class="num">Total</th><th class="num">Cost/h</th><th class="num">Cost</th></tr>
+        ${people.map(p => { const r = personRate(p.pid); return `<tr><td>${esc(p.name)}</td><td>${p.role === 'Sub' ? 'Sub-contractor' : 'Tech'}</td><td>${p.days.size}</td><td class="num">${hrs(p.reg)}</td><td class="num ${p.ot > 0 ? 'otc' : ''}">${hrs(p.ot)}</td><td class="num"><b>${hrs(p.hours)}</b></td><td class="num">${r != null ? money(r) : '<span class="muted" title="No cost per hour set in Staff &amp; Jobs Setup">not set</span>'}</td><td class="num">${r != null ? money(p.reg * r + p.ot * r * 1.5) : '—'}</td></tr>`; }).join('')}</table></div>
       <div class="card"><h2>Materials in stock (Zoho)</h2>${stock.length ? `<table><tr><th>Item</th><th>SKU</th><th class="num">Qty</th><th class="num">Value</th></tr>${stock.map(s => `<tr><td class="wrap">${esc(s.name)}</td><td>${esc(s.sku)}</td><td class="num">${s.qty}</td><td class="num">${s.value != null ? money(s.value) + (s.src === 'bills' ? ' <span class="muted" title="Supplier bills only: Zoho valuation not available">*</span>' : '') : '—'}</td></tr>`).join('')}</table>
         <p class="muted" style="font-size:12px">Physical stock whose name or SKU has this job's sales order or quote number. Value = Zoho landed cost in KYD (supplier cost plus the freight, duty and other costs added to it). Checked ${rec.stock_at ? fmtDate(rec.stock_at) + ' ' + fmtTime(rec.stock_at) : '—'}.</p>` : '<p class="muted">No physical stock found in Zoho for this job.</p>'}</div>
     </div>
@@ -1030,7 +1036,7 @@ function openJobDetail(j, allTime) {
     const rate = g('jc-rate') ?? (e && e.labour_hrs ? e.rate : +LAB.tech_reg || 0);
     const value = g('jc-value') ?? (rec.zoho_total != null ? +rec.zoho_total : e ? e.total : null);
     const mat = g('jc-mat') ?? (rec.stock_value != null ? +rec.stock_value : null), other = g('jc-other') || 0;
-    const actLab = labourAt(all, rate), estLab = e ? e.labour : null;
+    const actLab = actualLabour(all, rate), noRate = unratedHrs(all), estLab = e ? e.labour : null;
     const row = (label, est, act, money_, goodLow = true, note = '') => { const d = est != null && act != null ? act - est : null, bad = d != null && (goodLow ? d > 0 : d < 0);
       const f = x => x == null ? '<span class="muted">—</span>' : money_ ? money(x) : hrs(x) + ' h';
       return `<tr><td>${label}${note ? `<br><small class="muted">${note}</small>` : ''}</td><td class="num">${f(est)}</td><td class="num">${f(act)}</td><td class="num" style="color:${d == null ? '' : bad ? '#c0392b' : 'var(--green)'}">${d == null ? '' : (d > 0 ? '+' : '') + (money_ ? money(d) : hrs(d) + ' h')}</td></tr>`; };
@@ -1045,7 +1051,7 @@ function openJobDetail(j, allTime) {
         <div class="kpi"><div class="v" style="color:${actProfit == null ? '' : actProfit >= 0 ? 'var(--green)' : '#c0392b'}">${actProfit == null ? '—' : pct(actProfit / value)}</div><div class="l">Margin on actual costs so far (estimate ${estProfit == null ? '—' : pct(estProfit / e.total)})</div></div></div>` : ''}
       <table class="cmp"><tr><th></th><th class="num">Estimate</th><th class="num">Actual so far</th><th class="num">Difference</th></tr>
         ${row('Labour hours', e ? e.labour_hrs : null, all.hours, false, true, `${hrs(all.reg)} h regular + ${hrs(all.ot)} h overtime`)}
-        ${row('Labour cost', estLab, actLab, true, true, `at ${money(rate)}/h, overtime ${money(rate * 1.5)}/h`)}
+        ${row('Labour cost', estLab, actLab, true, true, `each person's cost per hour, overtime 1.5×${noRate ? `; ${hrs(noRate)} h by people with no cost set, at ${money(rate)}/h` : ''}`)}
         ${row('Materials (landed cost)', e ? e.landed : null, mat, true, true, mat == null ? 'not in stock in Zoho yet' : (g('jc-mat') != null ? 'entered by hand' : 'value of the job\'s stock in Zoho'))}
         ${row('Bucking, screws, consumables', e ? e.bucking : null, e ? e.bucking : null, true)}
         ${other ? row('Other costs', null, other, true) : ''}
