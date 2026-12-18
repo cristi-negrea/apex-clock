@@ -88,3 +88,31 @@ with sync_playwright() as p:
   page.wait_for_timeout(140)
  assert not errors
  print('smoke passed')
+ import openpyxl,csv
+ t.update(rate=40)
+ s.update(rate=20)
+ job.update(zoho_total=10574,stock_value=100,calc=dict(pct=50),estimate=dict(sheets=[dict(used=True,labour=600,labour_hrs=20,total=10574.05)]))
+ page.click('[data-tab=reports]')
+ page.click('#runJobs')
+ page.wait_for_selector('#performanceOut tbody tr')
+ assert '75%' in page.inner_text('#performanceOut')
+ page.select_option('#jobScope',label='SO mismatch')
+ assert page.locator('#performanceOut tbody tr').count()==3
+ for button in ['jobExcel','jobCSV']:
+  with page.expect_download() as save:
+   page.click('#'+button)
+  with open(save.value.path(),'rb') as f:
+   if button=='jobExcel':
+    table=list(openpyxl.load_workbook(f).active.values)
+    assert table[1][5:9]==(16,480,16,480),table
+    assert table[1][13:15]==(32,960) and table[1][20]==-0.05,table
+   else:
+    assert len(list(csv.reader(f.read().decode('utf-8-sig').splitlines())))==4
+ page.select_option('#jobCrew',value='sub:2')
+ assert page.locator('#performanceOut tbody tr').count()==2
+ page.evaluate("document.body.classList.add('printJobs')")
+ assert page.pdf(landscape=True).startswith(b'%PDF')
+ page.click('#showSchedule')
+ page.wait_for_selector('#cadence')
+ assert not errors
+ print('Job performance, schedule and exports passed')

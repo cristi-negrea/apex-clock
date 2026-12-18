@@ -1,7 +1,7 @@
 name: Attendance checks
 on:
   push:
-    branches: [clock-timesheets-review]
+    branches: [clock-timesheets-review, 'batch5-*', 'batch6-*']
   workflow_dispatch:
 permissions:
   contents: read
@@ -14,7 +14,7 @@ jobs:
         with:
           persist-credentials: false
       - run: node tests/attendance.test.js
-      - run: python -m pip install playwright==1.52.0
+      - run: python -m pip install playwright==1.52.0 openpyxl==3.1.5
       - run: |
           python -m http.server 8034 --bind 127.0.0.1 &
           python tests/browser.py
