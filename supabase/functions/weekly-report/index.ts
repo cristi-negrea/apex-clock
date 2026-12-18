@@ -38,7 +38,7 @@ Deno.serve(async (req) => {
     const html = `<div style="font-family:Arial,Helvetica,sans-serif;color:#17212b;max-width:720px">
       <h2 style="margin:0 0 4px">Apex Clock · weekly hours</h2>
       <p style="margin:0 0 16px;color:#6b7785">${fmtDay(from)} – ${fmtDay(today)}</p>
-      <p><b>Total ${h(r.tech + r.sub)} h</b> · techs ${h(r.tech)} h · sub-workers ${h(r.sub)} h</p>
+      <p><b>Total ${h(r.tech + r.sub)} h</b> · techs ${h(r.tech)} h · sub-contractors ${h(r.sub)} h</p>
       <h3>By person</h3>
       <table style="border-collapse:collapse;width:100%"><tr><th ${th}>Name</th><th ${th}>Role</th><th ${th}>Days</th><th ${th}>Hours</th><th ${th}>To check</th></tr>
       ${r.byPerson.map((p: any) => `<tr><td ${td}>${esc(p.name)}</td><td ${td}>${p.role}</td><td ${tdn}>${p.days}</td><td ${tdn}>${h(p.hours)}</td><td ${tdn}>${p.issues || ""}</td></tr>`).join("") || `<tr><td ${td} colspan="5">No hours recorded.</td></tr>`}</table>

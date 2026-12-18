@@ -1,6 +1,6 @@
 # Apex Clock
 
-Clock-in app for Apex Group: sub-workers clock in with a tech, techs clock into jobs, and the office manages people, schedules and reports.
+Clock-in app for Apex Group: sub-contractors clock in with a tech, techs clock into jobs, and the office manages people, schedules and reports.
 
 - `index.html` – staff page (subs and techs sign in, clock in/out, see their hours and schedule)
 - `admin.html` – office page (protected by the admin code)

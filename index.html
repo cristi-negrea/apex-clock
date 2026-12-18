@@ -43,9 +43,20 @@
   .big { width:100%; padding:20px; font-size:20px; font-weight:700; border:0; border-radius:14px; color:#fff; margin-top:20px; cursor:pointer; background:var(--blue); }
   .big.in { background:var(--green); } .big.out { background:var(--red); } .big.alt { background:#fff; color:var(--navy); border:1.5px solid var(--line); }
   .big:disabled { opacity:.45; }
-  .role { display:grid; gap:12px; margin-top:10px; }
-  .role button { padding:26px 18px; font-size:20px; font-weight:700; border-radius:16px; border:1.5px solid var(--line); background:#fff; cursor:pointer; text-align:left; color:inherit; }
-  .role button span { display:block; font-size:14px; font-weight:400; color:var(--muted); margin-top:4px; }
+  .hero { text-align:center; margin:18px 0 8px; }
+  .hero .logo { width:72px; height:72px; margin:0 auto 12px; border-radius:20px; background:linear-gradient(135deg, var(--navy), #2b6a9c); color:#fff; font-size:38px; font-weight:800; display:flex; align-items:center; justify-content:center; box-shadow:0 8px 24px rgba(15,42,68,.25); }
+  .hero h1 { margin:0; font-size:28px; }
+  .hero .today { margin:4px 0 0; color:var(--muted); font-size:15px; }
+  .role { display:grid; gap:14px; margin-top:8px; }
+  .role button { display:flex; align-items:center; gap:16px; padding:20px 18px; font-size:20px; font-weight:700; border-radius:18px; border:1.5px solid var(--line); background:#fff; cursor:pointer; text-align:left; color:inherit; box-shadow:0 2px 8px rgba(15,42,68,.06); transition:transform .08s, border-color .15s; }
+  .role button:hover { border-color:var(--blue); transform:translateY(-1px); }
+  .role button:active { transform:scale(.99); }
+  .role .ic { flex:none; width:56px; height:56px; border-radius:16px; background:#eaf4fb; display:flex; align-items:center; justify-content:center; font-size:28px; }
+  .role button[data-role="sub"] .ic { background:#eef8f1; }
+  .role .tx { flex:1; }
+  .role .tx small { display:block; font-size:14px; font-weight:400; color:var(--muted); margin-top:3px; }
+  .role .go { font-size:28px; color:var(--muted); }
+  .foot { text-align:center; margin-top:26px; font-size:13px; }
   .link { background:none; border:0; color:var(--blue); font-size:15px; padding:10px 0; cursor:pointer; }
   .err { background:#fdeaea; color:#9b2c2c; border-radius:10px; padding:12px; margin-top:14px; display:none; }
   .done { text-align:center; padding:30px 10px; }
@@ -78,12 +89,17 @@
 
   <!-- Sign in: role -->
   <section id="s-role" class="hidden">
-    <h1>Welcome</h1>
-    <p class="sub">Sign in to clock in and see your hours and schedule.</p>
-    <div class="role">
-      <button data-role="sub">I'm a sub-worker<span>I work with one of the techs</span></button>
-      <button data-role="tech">I'm a tech<span>I clock into jobs</span></button>
+    <div class="hero">
+      <div class="logo">A</div>
+      <h1>Apex Clock</h1>
+      <p class="today" id="hero-day"></p>
     </div>
+    <p class="sub" style="text-align:center">Who's signing in?</p>
+    <div class="role">
+      <button data-role="tech"><span class="ic">🛠️</span><span class="tx">I'm a tech<small>Clock into jobs, see your hours and schedule</small></span><span class="go">›</span></button>
+      <button data-role="sub"><span class="ic">👷</span><span class="tx">I'm a sub-contractor<small>Clock in with your tech for the day</small></span><span class="go">›</span></button>
+    </div>
+    <p class="sub foot">Apex Group · Cayman Islands</p>
   </section>
 
   <!-- Sign in: name -->
@@ -224,6 +240,7 @@ async function boot() {
 }
 async function signInStart() {
   try { START = await rpc('clock_start'); } catch (e) { $('loading').textContent = e.message; return; }
+  $('hero-day').textContent = new Date().toLocaleDateString('en-US', { timeZone: 'America/Cayman', weekday: 'long', month: 'long', day: 'numeric' });
   show('s-role');
 }
 
@@ -329,7 +346,7 @@ function renderClock() {
         (dayStart && dayStart.id !== open.id ? `<br><span class="muted">Day started ${fmtTime(dayStart.start_at)}</span>` : '');
       $('crew').innerHTML = `<b>Your crew right now</b>` + (ME.crew.length
         ? ME.crew.map(c => `<div class="row"><span>${esc(c.name)}</span><span class="r muted">in since ${fmtTime(c.since)}</span></div>`).join('')
-        : '<p class="muted" style="margin:6px 0 0">No sub-workers are clocked in with you.</p>');
+        : '<p class="muted" style="margin:6px 0 0">No sub-contractors are clocked in with you.</p>');
       $('tech-on-today').innerHTML = todayCard;
       document.querySelector('[data-jobs="switch"]').innerHTML = jobsHtml(open.job_id);
       $('switch-newjob').classList.toggle('hidden', locked);
@@ -364,11 +381,14 @@ function getGps() {
 const g = () => ({ p_lat: gps && gps.lat, p_lng: gps && gps.lng, p_acc: gps && gps.acc });
 
 async function act(btn, fn) {
-  btn.disabled = true; const label = btn.textContent; btn.textContent = 'Saving…'; showErr('clock-err', '');
+  if (btn.dataset.busy) return;
+  if (!btn.dataset.label) btn.dataset.label = btn.textContent;
+  const label = btn.dataset.label; btn.dataset.busy = '1';
+  btn.disabled = true; btn.textContent = 'Saving…'; showErr('clock-err', '');
   if (ME.capture_gps) getGps();
-  try { await fn(); btn.textContent = label; }
+  try { await fn(); btn.textContent = label; delete btn.dataset.busy; }
   catch (e) {
-    btn.textContent = label;
+    btn.textContent = label; delete btn.dataset.busy;
     if (e.code === 'signed_out') { localStorage.removeItem(TOK_KEY); return signInStart(); }
     showErr('clock-err', e.message); validate();
   }
@@ -396,7 +416,7 @@ function techPunch(action) {
     const typed = action === 'end' ? '' : $(action + '-newjob').value.trim();
     const r = await rpc('clock_tech_punch', { p_token: tok(), p_action: action, p_job: typed ? null : (pick.job || null), p_job_name: typed || null,
       p_break: action === 'end' ? pick.brk : 0, p_note: action === 'start' ? $('start-note').value : action === 'end' ? $('end-note').value : null, ...g() });
-    if (action === 'start') done('var(--green)', `Started ${r.job}`, r.at, `Your sub-workers' time now goes to this job. Switch job when you move.`);
+    if (action === 'start') done('var(--green)', `Started ${r.job}`, r.at, `Your sub-contractors' time now goes to this job. Switch job when you move.`);
     else if (action === 'switch') done('var(--blue)', `Now on ${r.job}`, r.at, `${r.prev_job}: ${fmtTime(r.prev_since)} – ${fmtTime(r.at)}.`);
     else done('var(--red)', `Day ended, ${first()}`, r.at, `Last job ${r.job}: ${fmtTime(r.since)} – ${fmtTime(r.at)}. Break ${pick.brk} min.`);
   });

@@ -142,7 +142,7 @@
   <section id="t-now">
     <div class="kpis" id="now-kpis"></div>
     <div class="card"><h2>Techs on a job right now</h2><div id="now-techs"></div></div>
-    <div class="card"><h2>Sub-workers clocked in right now</h2><div id="now-table"></div></div>
+    <div class="card"><h2>Sub-contractors clocked in right now</h2><div id="now-table"></div></div>
   </section>
 
   <!-- SHIFTS -->
@@ -187,7 +187,7 @@
         <div class="fh"><b>Filters</b><button type="button" class="btn sm" id="f-clear">Clear</button></div>
         <details open><summary>👷 Positions</summary>
           <label><input type="checkbox" class="f-role" value="tech" checked> Techs</label>
-          <label><input type="checkbox" class="f-role" value="sub" checked> Sub-workers</label>
+          <label><input type="checkbox" class="f-role" value="sub" checked> Sub-contractors</label>
           <label><input type="checkbox" class="f-role" value="open" checked> Open shifts</label></details>
         <details open><summary>📍 Job sites</summary><div id="f-jobs" class="flist"></div></details>
         <details open><summary>👤 User</summary><select id="f-user"><option value="">All</option></select></details>
@@ -266,7 +266,7 @@
   <!-- PEOPLE -->
   <section id="t-people" class="hidden">
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:16px">
-      <div class="card"><div class="bar" style="justify-content:space-between"><h2>Sub-workers</h2><button class="btn pri" data-new="sub">+ Add sub</button></div><div id="subs-table"></div></div>
+      <div class="card"><div class="bar" style="justify-content:space-between"><h2>Sub-contractors</h2><button class="btn pri" data-new="sub">+ Add sub</button></div><div id="subs-table"></div></div>
       <div class="card"><div class="bar" style="justify-content:space-between"><h2>Techs</h2><button class="btn pri" data-new="tech">+ Add tech</button></div><div id="techs-table"></div>
         <p class="muted">A tech without a PIN chooses one the first time he signs in. Clear a PIN here if he forgets it.</p></div>
       </div>
@@ -359,9 +359,9 @@
   <label>Job (optional)<select id="ds-job"></select></label>
   <label>Techs on this job (tick as many as you need, none = open shift)</label>
   <div id="ds-techs" class="pick"></div>
-  <label>Sub-workers on this job (they clock in with the first tech: the one you clicked on, or the first ticked)</label>
+  <label>Sub-contractors on this job (they clock in with the first tech: the one you clicked on, or the first ticked)</label>
   <div id="ds-subs" class="pick"></div>
-  <label>Work to do / notes (the tech and sub-workers see this when they clock in)<textarea id="ds-note" maxlength="1000" rows="3" placeholder="e.g. Caulking on 4 windows, install entry door"></textarea></label>
+  <label>Work to do / notes (the tech and sub-contractors see this when they clock in)<textarea id="ds-note" maxlength="1000" rows="3" placeholder="e.g. Caulking on 4 windows, install entry door"></textarea></label>
   <label id="ds-astpl-wrap" style="display:flex;gap:6px;align-items:center;color:inherit;font-size:14px"><input type="checkbox" id="ds-astpl"> Also save these times as a shift template</label>
   <div id="ds-repeat-wrap"><label>Also add the same shift on</label><div id="ds-repeat" style="display:flex;gap:10px;flex-wrap:wrap;font-size:14px"></div></div>
   <div class="row"><button class="btn dan" type="button" id="ds-del">Delete</button><button class="btn" type="button" id="ds-dup">Duplicate</button><span style="flex:1"></span><button class="btn" value="cancel">Cancel</button><button class="btn pri" type="button" id="ds-save">Save</button></div>
@@ -488,11 +488,11 @@ $('btn-csv-shifts').onclick = () => download(`sub-shifts_${$('f-from').value}_${
 // ---------- by tech ----------
 function renderTech() {
   const rows = techSummary(SHIFTS, techName, subName);
-  $('tech-table').innerHTML = rows.length ? `<table><tr><th>Date</th><th>Tech</th><th>Sub-workers (paid hours)</th><th class="num">Sub hours</th><th class="num">Problems</th></tr>` +
+  $('tech-table').innerHTML = rows.length ? `<table><tr><th>Date</th><th>Tech</th><th>Sub-contractors (paid hours)</th><th class="num">Sub hours</th><th class="num">Problems</th></tr>` +
     rows.map(r => `<tr><td>${fmtDate(r.day + 'T17:00:00Z')}</td><td>${esc(r.tech)}</td><td class="wrap">${esc(r.subs.join(', '))}</td><td class="num">${r.hours.toFixed(2)}</td><td class="num">${r.issues || ''}</td></tr>`).join('') +
     `<tr class="tot"><td colspan="3">Total</td><td class="num">${rows.reduce((a, r) => a + r.hours, 0).toFixed(2)}</td><td></td></tr></table>` : '<p class="muted">No shifts for these dates.</p>';
   $('btn-csv-tech').onclick = () => download(`sub-hours-by-tech_${$('f-from').value}_${$('f-to').value}.csv`,
-    [['Date', 'Tech', 'Sub-workers', 'Sub hours', 'Problems']].concat(rows.map(r => [r.day, r.tech, r.subs.join(', '), r.hours.toFixed(2), r.issues])));
+    [['Date', 'Tech', 'Sub-contractors', 'Sub hours', 'Problems']].concat(rows.map(r => [r.day, r.tech, r.subs.join(', '), r.hours.toFixed(2), r.issues])));
 }
 
 // ---------- When I Work match ----------
@@ -556,7 +556,7 @@ function renderPeople() {
 function openPerson(type, id) {
   const p = id ? (type === 'sub' ? D.subs : D.techs).find(x => x.id == id) : { name: '', active: true };
   editingP = { type, id: id ? Number(id) : null };
-  $('pp-title').textContent = (id ? 'Edit ' : 'Add ') + (type === 'sub' ? 'sub-worker' : 'tech');
+  $('pp-title').textContent = (id ? 'Edit ' : 'Add ') + (type === 'sub' ? 'sub-contractor' : 'tech');
   $('pp-name').value = p.name; $('pp-active').checked = p.active; $('pp-pin').value = '';
   $('dlg-person').showModal();
 }
@@ -766,7 +766,7 @@ function fillFilters() {
     || '<p class="muted" style="font-size:12px;margin:0">No jobs scheduled this week.</p>';
   const cur = $('f-user').value;
   $('f-user').innerHTML = '<option value="">All</option>' + `<optgroup label="Techs">${D.techs.filter(t => t.active).map(t => `<option value="tech:${t.id}">${esc(t.name)}</option>`).join('')}</optgroup>`
-    + `<optgroup label="Sub-workers">${D.subs.filter(t => t.active).map(t => `<option value="sub:${t.id}">${esc(t.name)}</option>`).join('')}</optgroup>`;
+    + `<optgroup label="Sub-contractors">${D.subs.filter(t => t.active).map(t => `<option value="sub:${t.id}">${esc(t.name)}</option>`).join('')}</optgroup>`;
   $('f-user').value = cur;
 }
 function filterShifts(list) {
@@ -814,7 +814,7 @@ function renderSched() {
       || `<tr><td colspan="8" class="muted">No shifts this week. Switch to "People" to add some.</td></tr>`;
   } else {
     body = (roles.has('open') && !fu ? openRow : '') + (roles.has('tech') ? `<tr class="grp"><td colspan="8">Techs</td></tr>${D.techs.filter(t => t.active).map(t => personRow(t, 'tech')).join('')}` : '')
-      + (roles.has('sub') ? `<tr class="grp"><td colspan="8">Sub-workers</td></tr>${D.subs.filter(s => s.active).map(s => personRow(s, 'sub')).join('')}` : '');
+      + (roles.has('sub') ? `<tr class="grp"><td colspan="8">Sub-contractors</td></tr>${D.subs.filter(s => s.active).map(s => personRow(s, 'sub')).join('')}` : '');
   }
   const dayHrs = d => shifts.filter(s => caymanDay(s.starts_at) === d).reduce((a, s) => a + shiftHours(s) * ((s.tech_id ? 1 : 0) + s.sub_ids.length), 0);
   const total = days.reduce((a, d) => a + dayHrs(d), 0);
@@ -918,12 +918,12 @@ async function moveShift(s, from, to, copy) {
 }
 $('btn-publish').onclick = async () => {
   const d = SCHED.days, n = SCHED.shifts.filter(s => !s.published).length;
-  if (!confirm(`Publish ${n} draft shift(s) for this week? The techs and sub-workers on them will see them in their Schedule.`)) return;
+  if (!confirm(`Publish ${n} draft shift(s) for this week? The techs and sub-contractors on them will see them in their Schedule.`)) return;
   try { const r = await rpc('clock_admin_publish', { p_code: CODE, p_from: d[0] + 'T00:00:00' + TZ_OFFSET, p_to: addDays(d[6], 1) + 'T00:00:00' + TZ_OFFSET }); toast(`Published ${r.published} shift(s)`); }
   catch (e) { toast(e.message); return; }
   loadSched();
 };
-$('btn-sched-csv').onclick = () => download(`schedule_${SCHED.days[0]}.csv`, [['Date', 'Start', 'End', 'Break (min)', 'Hours', 'Tech', 'Sub-workers', 'Job', 'Note', 'Status']]
+$('btn-sched-csv').onclick = () => download(`schedule_${SCHED.days[0]}.csv`, [['Date', 'Start', 'End', 'Break (min)', 'Hours', 'Tech', 'Sub-contractors', 'Job', 'Note', 'Status']]
   .concat(SCHED.shifts.map(s => [caymanDay(s.starts_at), fmtTime(s.starts_at), fmtTime(s.ends_at), s.break_min || 0, shiftHours(s).toFixed(2), s.tech || (isOpenShift(s) ? 'OPEN' : ''), s.subs.join('; '), s.job || '', s.note || '', s.published ? 'Published' : 'Draft'])));
 $('btn-copy-week').onclick = async () => {
   const days = SCHED.days, prevFrom = addDays(days[0], -7);
@@ -994,9 +994,9 @@ document.addEventListener('change', async e => {
 let REPORT = null;
 function fillReportSelects() {
   const keep = [$('r-person').value, $('r-job').value];
-  $('r-person').innerHTML = '<option value="">Everyone</option><option value="techs">All techs</option><option value="subs">All sub-workers</option>' +
+  $('r-person').innerHTML = '<option value="">Everyone</option><option value="techs">All techs</option><option value="subs">All sub-contractors</option>' +
     '<optgroup label="Techs">' + D.techs.map(t => `<option value="tech:${t.id}">${esc(t.name)}</option>`).join('') + '</optgroup>' +
-    '<optgroup label="Sub-workers">' + D.subs.map(x => `<option value="sub:${x.id}">${esc(x.name)}</option>`).join('') + '</optgroup>';
+    '<optgroup label="Sub-contractors">' + D.subs.map(x => `<option value="sub:${x.id}">${esc(x.name)}</option>`).join('') + '</optgroup>';
   $('r-person').value = keep[0] || '';
 }
 $('r-period').onchange = () => document.querySelectorAll('.r-custom').forEach(x => x.classList.toggle('hidden', $('r-period').value !== 'custom'));
@@ -1024,7 +1024,7 @@ $('btn-report').onclick = async () => {
   const h = x => x.toFixed(2);
   $('report-out').innerHTML = `
     <div class="card"><h2>${title}</h2><p class="muted" style="margin:0">${esc(who)} · ${esc(jobTxt)} · run ${fmtDate(Date.now())} ${fmtTime(Date.now())}</p></div>
-    <div class="kpis">${[[h(r.tech + r.sub), 'Total hours'], [h(r.tech), 'Tech hours'], [h(r.sub), 'Sub-worker hours'], [r.byPerson.length, 'People'], [r.byJob.filter(j => !j.job.startsWith('—')).length, 'Jobs']]
+    <div class="kpis">${[[h(r.tech + r.sub), 'Total hours'], [h(r.tech), 'Tech hours'], [h(r.sub), 'Sub-contractor hours'], [r.byPerson.length, 'People'], [r.byJob.filter(j => !j.job.startsWith('—')).length, 'Jobs']]
       .map(([v, l]) => `<div class="kpi"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('')}</div>
     <div class="card"><h2>By person</h2>${r.byPerson.length ? `<table><tr><th>Name</th><th>Role</th><th class="num">Days</th><th class="num">Hours</th><th class="num">To check</th></tr>
       ${r.byPerson.map(p => `<tr><td>${esc(p.name)}</td><td>${p.role}</td><td class="num">${p.days}</td><td class="num">${h(p.hours)}</td><td class="num">${p.issues || ''}</td></tr>`).join('')}
@@ -1032,7 +1032,7 @@ $('btn-report').onclick = async () => {
     <div class="card"><h2>By job</h2>${r.byJob.length ? `<table><tr><th>Job</th><th class="num">Tech hours</th><th class="num">Sub hours</th><th class="num">Total</th></tr>
       ${r.byJob.map(j => `<tr><td>${esc(j.job)}</td><td class="num">${h(j.tech)}</td><td class="num">${h(j.sub)}</td><td class="num">${h(j.total)}</td></tr>`).join('')}
       <tr class="tot"><td>Total</td><td class="num">${h(r.tech)}</td><td class="num">${h(r.sub)}</td><td class="num">${h(r.tech + r.sub)}</td></tr></table>
-      <p class="muted">"—" rows are sub-worker time that couldn't be put on a job (the tech wasn't on a job, or a punch is missing).</p>` : '<p class="muted">No hours in this period.</p>'}</div>
+      <p class="muted">"—" rows are sub-contractor time that couldn't be put on a job (the tech wasn't on a job, or a punch is missing).</p>` : '<p class="muted">No hours in this period.</p>'}</div>
     <div class="card"><h2>Detail</h2>${r.rows.length ? `<table><tr><th>Date</th><th>Name</th><th>Role</th><th>Job</th><th class="num">Hours</th><th>Check</th></tr>
       ${r.rows.map(x => `<tr><td>${fmtDate(x.day + 'T17:00:00Z')}</td><td>${esc(x.name)}</td><td>${x.role}${x.tech ? ` <span class="muted">(with ${esc(x.tech)})</span>` : ''}</td><td>${esc(x.job)}</td><td class="num">${fmtHours(x.hours)}</td><td>${x.flag ? flagsHtml([x.flag]) : ''}</td></tr>`).join('')}</table>` : '<p class="muted">Nothing to show.</p>'}</div>`;
 };
