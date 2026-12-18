@@ -62,7 +62,17 @@ function clockBudgets(data,day,horizon,lab,now=Date.now()){
   j.cost=j.materials==null?null:j.ac+j.materials+(e?.bucking||0)+(+c.other||0);
   j.profit=j.value==null||j.cost==null?null:j.value-j.cost;
   j.finalProfit=j.profit==null?null:j.profit+j.ac-j.projected;
-  j.delta=soFlag(r)?(valueCents(+r.zoho_total)-valueCents(e.total))/100:null;
+  // Compare source amounts before any manual overrides. Keep zero distinct from unknown.
+  const amount=v=>v==null||String(v).trim()===''||!Number.isFinite(+v)?null:valueCents(+v)/100;
+  j.order=amount(r?.zoho_total);
+  j.sheet=e&&r.estimate.sheets.every(x=>!x.used||Number.isFinite(x.total))?amount(e.total):null;
+  j.stock=amount(r?.stock_value);
+  j.delta=j.order==null||j.sheet==null?null:(valueCents(j.order)-valueCents(j.sheet))/100;
+  j.valueSource=amount(c.value)!=null?'Manual':j.order!=null?'Zoho SO':j.sheet!=null?'Cost sheet':'Unknown';
+  j.materialSource=amount(c.materials)!=null?'Manual':j.stock!=null?'Zoho stock':'Unknown';
+  j.margin=j.value>0&&j.profit!=null?100*j.profit/j.value:null;
+  j.finalMargin=j.value>0&&j.finalProfit!=null?100*j.finalProfit/j.value:null;
+  j.forecastOver=(j.ec>0&&valueCents(j.projected)>valueCents(j.ec))||(j.e>0&&j.projectedHours>j.e+1e-8);
   for(const p of j.people.values()){
    const share=j.s?p.s/j.s:j.a?p.a/j.a:null;
    p.e=j.e==null||share==null?null:j.e*share;
@@ -72,12 +82,12 @@ function clockBudgets(data,day,horizon,lab,now=Date.now()){
  return [...jobs.values()].filter(j=>j.people.size||j.e!=null||j.rec?.active).sort((a,b)=>b.use-a.use||b.ac-a.ac||a.title.localeCompare(b.title));
 }
 function performanceRows(jobs,crew){
- const cols=['Job','Crew member','Type','Estimate h','Estimate $','Actual h','Actual $','Scheduled h','Scheduled $','Left h','Left $','Used %','Progress %','Forecast h','Forecast labour $','Job value $','Materials $','Cost so far $','Gross profit $','Projected profit $','SO difference $','Stock checked','Rate source'];
+ const cols=['Job','Crew member','Type','Estimate h','Estimate $','Actual h','Actual $','Scheduled h','Scheduled $','Left h','Left $','Used %','Progress %','Forecast h','Forecast labour $','Job value $','Materials $','Cost so far $','Gross profit $','Projected profit $','SO difference $','Stock checked','Rate source','Zoho SO $','Cost sheet $','Zoho stock $','Value source','Materials source','Margin %','Projected margin %','Forecast over labour budget'];
  const rows=[cols];
  for(const j of jobs){
   const start=[j.title,'Job total',j.indirect?'Indirect':'Direct'];
-  rows.push([...start,j.e,j.ec,j.a,j.ac,j.s,j.sc,j.remaining,j.left,j.ec||j.e?j.use:null,j.progress,j.projectedHours,j.projected,j.value,j.materials,j.cost,j.profit,j.finalProfit,j.delta,j.rec?.stock_at||'','']);
-  for(const p of j.people.values())if(!crew||crew===p.pid)rows.push([j.title,p.name,p.pid,p.e,p.ec,p.a,p.ac,p.s,p.sc,p.e==null?null:p.e-p.a,p.ec==null?null:p.ec-p.ac,...Array(11).fill(''),p.fallback?'Fallback':'Staff']);
+  rows.push([...start,j.e,j.ec,j.a,j.ac,j.s,j.sc,j.remaining,j.left,j.ec||j.e?j.use:null,j.progress,j.projectedHours,j.projected,j.value,j.materials,j.cost,j.profit,j.finalProfit,j.delta,j.rec?.stock_at||'','',j.order,j.sheet,j.stock,j.valueSource,j.materialSource,j.margin,j.finalMargin,j.ec||j.e?(j.forecastOver?'Yes':'No'):'']);
+  for(const p of j.people.values())if(!crew||crew===p.pid)rows.push([j.title,p.name,p.pid,p.e,p.ec,p.a,p.ac,p.s,p.sc,p.e==null?null:p.e-p.a,p.ec==null?null:p.ec-p.ac,...Array(11).fill(''),p.fallback?'Fallback':'Staff',...Array(cols.length-23).fill('')]);
  }
  return rows.map(row=>row.map(v=>Number.isFinite(v)?+v.toFixed(2):v??''));
 }
