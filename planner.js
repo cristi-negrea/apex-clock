@@ -35,7 +35,7 @@ async function fetchPlan(days,extra={}){
 }
 function planPanel(){
  const items=planState.items||[],assigned=new Set(planState.assigned||[]);
- const jobs=D.jobs.filter(j=>j.active&&!assigned.has(j.id));
+ const jobs=D.jobs.filter(j=>j.active&&!(+j.calc?.pct>=100)&&!assigned.has(j.id));
  const pending=items.filter(x=>x.status==='pending').length;
  const issues=planConflicts(SCHED.edges||SCHED.shifts,items);
  const waiting=SCHED.shifts.filter(s=>s.published&&Date.parse(s.ends_at)>Date.now()&&s.confirmed<planUsers(s).length);

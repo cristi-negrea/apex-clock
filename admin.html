@@ -468,7 +468,7 @@ nav button.on{color:var(--navy);background:white}
   <div style="display:flex;gap:8px"><label style="flex:1">Unpaid break<select disabled id="tp-break"><option value="0">None</option><option value="15">15 min</option><option value="30">30 min</option><option value="45">45 min</option><option value="60">60 min</option></select></label>
     <label style="flex:1">Colour<select id="tp-color"></select></label></div>
   <label>Job (optional, can be changed when you use it)<select id="tp-job"></select></label>
-  <label>Site address for Google Maps<input id="ds-site" maxlength="400"></label><label>Work to do / notes (optional)<textarea id="tp-note" rows="2" maxlength="1000"></textarea></label>
+  <label>Site address for Google Maps<input id="tp-site" maxlength="400"></label><label>Work to do / notes (optional)<textarea id="tp-note" rows="2" maxlength="1000"></textarea></label>
   <div class="row"><button class="btn dan" type="button" id="tp-del">Delete</button><span style="flex:1"></span><button class="btn" value="cancel">Cancel</button><button class="btn pri" type="button" id="tp-save">Save template</button></div>
 </form></dialog>
 
@@ -1420,9 +1420,11 @@ async function saveShift(del, dup) {
       }
     }
     await savePlan(batch);
-    if (!del && !editingShift && $('ds-astpl').checked) { await rpc('clock_admin_save_template', { p_code: CODE, p_id: null, p_start: st, p_end: en, p_break: Number($('ds-break').value),
-      p_color: $('ds-color').value, p_job: $('ds-job').value ? Number($('ds-job').value) : null, p_note: $('ds-note').value, p_delete: false }); loadTemplates(); }
-  } catch (e) { toast(e.message); return; }
+  } catch(e){toast(e.message);return}
+  try {
+    if (!del && !editingShift && $('ds-astpl').checked) { await rpc('clock_plan_templates', {p_code:CODE,p_save:{ site:$('ds-site').value,p_id: null, p_start: st, p_end: en, p_break: Number($('ds-break').value),
+      p_color: $('ds-color').value, p_job: $('ds-job').value ? Number($('ds-job').value) : null, p_note: $('ds-note').value, p_delete: false }}); loadTemplates(); }
+  } catch(e){$('dlg-shift').close();toast('Shifts saved. Template failed. '+e.message);loadSched();return}
   $('dlg-shift').close(); toast(del ? 'Deleted' : dup ? 'Duplicated as a draft' : made > 1 ? `Saved ${made} shifts` : 'Saved'); loadSched();
 }
 $('ds-save').onclick = () => saveShift(false); $('ds-del').onclick = () => saveShift(true); $('ds-dup').onclick = () => saveShift(false, true);
@@ -1472,7 +1474,7 @@ async function moveShift(s, from, to, copy) {
 $('btn-publish').onclick = async () => {
   const d = SCHED.days, n = SCHED.shifts.filter(s => !s.published).length;
   if (!confirm(`Publish ${n} draft shift(s) for this ${SCHED.month ? 'month' : 'week'}? The techs and sub-contractors on them will see them in their Schedule.`)) return;
-  try { const r = await rpc('clock_admin_publish', { p_code: CODE, p_from: d[0] + 'T00:00:00' + TZ_OFFSET, p_to: addDays(d[d.length - 1], 1) + 'T00:00:00' + TZ_OFFSET }); toast(`Published ${r.published} shift(s)`); }
+  try { const r = await rpc('clock_plan_publish', { p_code: CODE, p_from: d[0] + 'T00:00:00' + TZ_OFFSET, p_to: addDays(d[d.length - 1], 1) + 'T00:00:00' + TZ_OFFSET }); toast(`Published ${r.published} shift(s)`); }
   catch (e) { toast(e.message); return; }
   loadSched();
 };
@@ -1496,7 +1498,7 @@ $('btn-copy-week').onclick = async () => {
 // ---------- shift templates (pick one when adding a shift) ----------
 let TPL = [], editingTpl = null, shiftLead = null;
 const hhmm = t => { const [h, m] = t.split(':').map(Number); return `${h % 12 || 12}${m ? ':' + String(m).padStart(2, '0') : ''}${h < 12 ? 'a' : 'p'}`; };
-async function loadTemplates() { try { TPL = await rpc('clock_admin_templates', { p_code: CODE }); } catch (e) { TPL = []; } renderTiles(); }
+async function loadTemplates() { try { TPL = await rpc('clock_plan_templates', { p_code: CODE }); } catch (e) { TPL = []; } renderTiles(); }
 function jobSelectHtml(first) { return $('ds-job').innerHTML.replace('— none —', first); }
 function renderTiles() {
   $('ds-tiles').innerHTML = TPL.map(t => `<div class="tile" style="--c:${t.color || (t.job_id ? AUTO[t.job_id % AUTO.length] : '#5b8c1a')}">
@@ -1511,6 +1513,8 @@ $('ds-tiles').addEventListener('click', e => {
   $('ds-start').value = t.start; $('ds-end').value = t.end; $('ds-break').value = String(t.break_min || 0); $('ds-color').value = t.color || '';
   if (t.job_id && !$('ds-job').value) $('ds-job').value = String(t.job_id);
   if (t.note && !$('ds-note').value.trim()) $('ds-note').value = t.note;
+  if(t.site&&!$('ds-site').value.trim())$('ds-site').value=t.site;
+  renderBudget();
   $('ds-tiles').querySelectorAll('.tile').forEach(x => x.classList.toggle('sel', x.contains(u)));
 });
 $('ds-newtpl').onclick = () => openTpl(null);
@@ -1520,13 +1524,14 @@ function openTpl(t) {
   $('tp-start').value = t ? t.start : '07:00'; $('tp-end').value = t ? t.end : '16:00'; autoLunch('tp');
   $('tp-color').innerHTML = COLORS.map(([v, n]) => `<option value="${v}">${n}</option>`).join(''); $('tp-color').value = t ? (t.color || '') : '';
   $('tp-job').innerHTML = jobSelectHtml('— no job —'); $('tp-job').value = t && t.job_id ? String(t.job_id) : '';
+  $('tp-site').value=t?.site||'';
   $('tp-note').value = t ? (t.note || '') : '';
   $('dlg-tpl').showModal();
 }
 async function saveTpl(del) {
   if (del && !confirm('Delete this template? Shifts already made from it stay.')) return;
-  try { await rpc('clock_admin_save_template', { p_code: CODE, p_id: editingTpl, p_start: $('tp-start').value, p_end: $('tp-end').value, p_break: Number($('tp-break').value),
-    p_color: $('tp-color').value, p_job: $('tp-job').value ? Number($('tp-job').value) : null, p_note: $('tp-note').value, p_delete: !!del }); }
+  try { await rpc('clock_plan_templates', {p_code:CODE,p_save:{site:$('tp-site').value,p_id:editingTpl, p_start: $('tp-start').value, p_end: $('tp-end').value, p_break: Number($('tp-break').value),
+    p_color: $('tp-color').value, p_job: $('tp-job').value ? Number($('tp-job').value) : null, p_note: $('tp-note').value, p_delete: !!del }}); }
   catch (e) { toast(e.message); return; }
   $('dlg-tpl').close(); await loadTemplates(); toast(del ? 'Template deleted' : 'Template saved');
 }

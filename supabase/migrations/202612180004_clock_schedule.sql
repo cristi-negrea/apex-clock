@@ -148,3 +148,44 @@ begin
 end $$;
 revoke all on function public.clock_switch_crew,public.clock_plan_save,public.clock_staff_plan,public.clock_office_plan from public;
 grant execute on function public.clock_switch_crew,public.clock_plan_save,public.clock_staff_plan,public.clock_office_plan to anon,authenticated;
+
+-- Site addresses travel with templates, independent of work instructions.
+alter table apexclock.shift_templates add column site text;
+create function public.clock_plan_templates(p_code text,p_save jsonb default null)
+returns jsonb language plpgsql security definer set search_path='' as $$
+declare err text:=apexclock.admin_err(p_code); r jsonb;
+begin
+ if err is not null then return jsonb_build_object('error',err);end if;
+ if p_save is not null then
+  r:=public.clock_admin_save_template(p_code,(p_save->>'p_id')::bigint,p_save->>'p_start',p_save->>'p_end',
+   (p_save->>'p_break')::integer,p_save->>'p_color',(p_save->>'p_job')::bigint,p_save->>'p_note',(p_save->>'p_delete')::boolean)::jsonb;
+  if r ? 'error' then return r; end if;
+  update apexclock.shift_templates set site=nullif(left(trim(p_save->>'site'),400),'') where id=(r->>'id')::bigint;
+  return r;
+ end if;
+ return coalesce((select jsonb_agg(x||jsonb_build_object('site',t.site) order by n)
+ from jsonb_array_elements(public.clock_admin_templates(p_code)::jsonb) with ordinality as data(x,n)
+ join apexclock.shift_templates t on t.id=(x->>'id')::bigint),'[]'::jsonb);
+end $$;
+
+-- Recheck inside the same lock as saves and approvals, including overnight shifts.
+create function public.clock_plan_publish(p_code text,p_from timestamptz,p_to timestamptz)
+returns jsonb language plpgsql security definer set search_path='' as $$
+declare err text:=apexclock.admin_err(p_code);
+begin
+ if err is not null then return jsonb_build_object('error',err);end if;
+ perform pg_advisory_xact_lock(hashtext('apexclock.shift.plan'));
+ if exists(
+  select from apexclock.shifts a where not a.published and a.starts_at>=p_from and a.starts_at<p_to and (
+   exists(select from apexclock.shifts b where b.id<>a.id and b.starts_at<a.ends_at and b.ends_at>a.starts_at
+     and (a.tech_id=b.tech_id or exists(select from apexclock.shift_subs x join apexclock.shift_subs y using(sub_id)
+     where x.shift_id=a.id and y.shift_id=b.id)))
+   or exists(select from apexclock.availability v where v.status='approved' and v.category<>'available'
+    and v.starts<a.ends_at and v.ends>a.starts_at and ((v.role='tech' and v.person=a.tech_id) or
+    (v.role='sub' and exists(select from apexclock.shift_subs z where z.shift_id=a.id and z.sub_id=v.person))))
+  )
+ ) then return '{"error":"Resolve schedule conflicts before publishing."}';end if;
+ return public.clock_admin_publish(p_code,p_from,p_to)::jsonb;
+end $$;
+revoke all on function public.clock_plan_templates,public.clock_plan_publish from public;
+grant execute on function public.clock_plan_templates,public.clock_plan_publish to anon,authenticated;

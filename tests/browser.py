@@ -15,7 +15,7 @@ def handle(route):
  url=route.request.url
  if url.startswith('http://127.0.0.1:'):return route.continue_()
  resp={}
- if url.endswith('clock_admin_templates'):resp=[]
+ if url.endswith('clock_plan_templates'):resp=[]
  if url.endswith('clock_staff_sheet'):resp=dict(data,**(t if who=='tech' else s),kind=who,entries=[entry],requests=[],crew=[s],tech_names={'1':t['name']})
  if url.endswith('clock_admin_data') or url.endswith('clock_office_sheet'):resp=data
  if url.endswith('clock_review'):

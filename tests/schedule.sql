@@ -9,6 +9,7 @@ create table techs(id bigint,name text);
 create table subs(id bigint,name text);
 create table jobs(id bigint,name text,zoho_number text);
 create table shifts(id bigint generated always as identity,tech_id bigint,job_id bigint,starts_at timestamptz,ends_at timestamptz,note text,published boolean default false);
+create table shift_templates(id bigint);
 create table shift_subs(shift_id bigint,sub_id bigint);
 create table punches(id bigint,sub_id bigint,tech_id bigint,kind text,at timestamptz,edited boolean);
 create table tech_time(id bigint,tech_id bigint,job_id bigint,end_at timestamptz);
@@ -37,6 +38,8 @@ begin
  else n:=$2; end if;
  return json_build_object('id',n);
 end $$;
+create function public.clock_admin_publish(text,timestamptz,timestamptz) returns jsonb language sql as $$select '{}'::jsonb$$;
+create function public.clock_admin_templates(text) returns jsonb language sql as $$select '[]'::jsonb$$;
 reset search_path;
 \ir ../supabase/migrations/202612180004_clock_schedule.sql
 do $$
@@ -44,6 +47,8 @@ declare t timestamptz:=now()+interval '2 days';
  item jsonb:=jsonb_build_object('p_start',t,'p_end',t+interval '9 hours','p_tech',1,'p_job',3,'p_subs',array[2],'site','123 Demo');
  r jsonb; sid bigint;
 begin
+ assert public.clock_plan_templates('fixture')='[]'::jsonb;
+ assert public.clock_plan_publish('fixture',t,t+interval '1 day')='{}'::jsonb;
  assert public.clock_plan_save('wrong',jsonb_build_array(item)) ? 'error';
  assert public.clock_staff_plan('wrong') ? 'error';
  r:=public.clock_plan_save('fixture',jsonb_build_array(item,item));
