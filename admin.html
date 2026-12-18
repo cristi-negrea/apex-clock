@@ -367,7 +367,7 @@
       <details><summary style="cursor:pointer">How to connect Zoho</summary>
         <ol class="muted" style="padding-left:18px">
           <li>Open <a href="https://api-console.zoho.com" target="_blank">api-console.zoho.com</a> signed in as a Zoho user with access to Apex Group Ltd's books, and open the <b>Self Client</b>.</li>
-          <li>Under <b>Generate Code</b>, scope: <code>ZohoBooks.salesorders.READ,ZohoBooks.settings.READ,ZohoBooks.bills.READ</code> (sales orders, items for the stock check, bills for the stock value), time: 10 minutes, any description. Click Create and pick the Apex Group Ltd portal.</li>
+          <li>Under <b>Generate Code</b>, scope: <code>ZohoBooks.salesorders.READ,ZohoBooks.settings.READ,ZohoBooks.bills.READ,ZohoBooks.reports.READ</code> (sales orders, items for the stock check, inventory valuation and bills for the landed stock value), time: 10 minutes, any description. Click Create and pick the Apex Group Ltd portal.</li>
           <li>Copy the code, paste it below and click <b>Connect Zoho</b> within 10 minutes.</li>
         </ol>
       </details>
@@ -895,7 +895,7 @@ $('jobs-q').oninput = renderJobs; $('jobs-hidden').onchange = renderJobs;
 $('btn-zoho-sync').onclick = async () => {
   const b = $('btn-zoho-sync'); b.disabled = true; b.textContent = 'Getting jobs…';
   try { const r = await fn('zoho-jobs', { code: CODE, action: 'sync' });
-    toast(`${r.open} open sales orders: ${r.added} new, ${r.updated} updated, ${r.hidden} closed and switched off` + (r.stock_error === 'zoho_scope' ? '. Stock check needs Zoho reconnected with the new scope (Settings → Zoho).' : r.stock_error ? '. Stock check failed: ' + r.stock_error : `. ${r.in_stock} job(s) have materials in stock (ticked automatically).`), 8000);
+    toast(`${r.open} open sales orders: ${r.added} new, ${r.updated} updated, ${r.hidden} closed and switched off` + (r.stock_error === 'zoho_scope' ? '. Stock check needs Zoho reconnected with the new scope (Settings → Zoho).' : r.stock_error ? '. Stock check failed: ' + r.stock_error : `. ${r.in_stock} job(s) have materials in stock (ticked automatically).` + (r.value_note ? ' Landed value not readable from Zoho, so values show supplier bills only (*). Reconnect Zoho with the reports scope.' : '')), 9000);
     await refresh(); }
   catch (e) { toast(e.message); }
   b.disabled = false; b.textContent = 'Get jobs from Zoho';
@@ -1017,8 +1017,8 @@ function openJobDetail(j, allTime) {
     <div class="jgrid">
       <div class="card"><h2>Who worked on it</h2><table><tr><th>Name</th><th>Role</th><th>Days</th><th class="num">Regular</th><th class="num">OT</th><th class="num">Total</th></tr>
         ${people.map(p => `<tr><td>${esc(p.name)}</td><td>${p.role === 'Sub' ? 'Sub-contractor' : 'Tech'}</td><td>${p.days.size}</td><td class="num">${hrs(p.reg)}</td><td class="num ${p.ot > 0 ? 'otc' : ''}">${hrs(p.ot)}</td><td class="num"><b>${hrs(p.hours)}</b></td></tr>`).join('')}</table></div>
-      <div class="card"><h2>Materials in stock (Zoho)</h2>${stock.length ? `<table><tr><th>Item</th><th>SKU</th><th class="num">Qty</th><th class="num">Value</th></tr>${stock.map(s => `<tr><td class="wrap">${esc(s.name)}</td><td>${esc(s.sku)}</td><td class="num">${s.qty}</td><td class="num">${s.value != null ? money(s.value) : '—'}</td></tr>`).join('')}</table>
-        <p class="muted" style="font-size:12px">Physical stock whose name or SKU has this job's sales order or quote number. Value = supplier bills in KYD. Checked ${rec.stock_at ? fmtDate(rec.stock_at) + ' ' + fmtTime(rec.stock_at) : '—'}.</p>` : '<p class="muted">No physical stock found in Zoho for this job.</p>'}</div>
+      <div class="card"><h2>Materials in stock (Zoho)</h2>${stock.length ? `<table><tr><th>Item</th><th>SKU</th><th class="num">Qty</th><th class="num">Value</th></tr>${stock.map(s => `<tr><td class="wrap">${esc(s.name)}</td><td>${esc(s.sku)}</td><td class="num">${s.qty}</td><td class="num">${s.value != null ? money(s.value) + (s.src === 'bills' ? ' <span class="muted" title="Supplier bills only: Zoho valuation not available">*</span>' : '') : '—'}</td></tr>`).join('')}</table>
+        <p class="muted" style="font-size:12px">Physical stock whose name or SKU has this job's sales order or quote number. Value = Zoho landed cost in KYD (supplier cost plus the freight, duty and other costs added to it). Checked ${rec.stock_at ? fmtDate(rec.stock_at) + ' ' + fmtTime(rec.stock_at) : '—'}.</p>` : '<p class="muted">No physical stock found in Zoho for this job.</p>'}</div>
     </div>
     <div class="card"><h2>By day</h2><table><tr><th>Date</th><th class="num">Tech h</th><th class="num">Sub h</th><th class="num">Overtime</th><th class="num">Total</th><th>Crew</th></tr>
       ${days.map(d => `<tr><td>${fmtDate(d.day + 'T17:00:00Z')}</td><td class="num">${hrs(d.tech)}</td><td class="num">${hrs(d.sub)}</td><td class="num ${d.ot > 0 ? 'otc' : ''}">${hrs(d.ot)}</td><td class="num"><b>${hrs(d.tech + d.sub)}</b></td><td class="wrap">${esc([...d.people].join(', '))}</td></tr>`).join('')}</table></div>`;

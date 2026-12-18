@@ -49,12 +49,17 @@ async function stockScan(api: string, H: RequestInit, jobs: Job[]): Promise<stri
     }
     if (!d.page_context?.has_more_page) break;
   }
-  // value from the supplier bills for each item (cached until the item's stock changes)
+  // 1) landed value: Zoho's inventory valuation (asset value of the stock on hand, which includes the
+  //    freight, duty and other landed costs allocated to the items)
+  let report: Map<string, number> | null = null, reportErr: string | null = null;
+  if (stocked.length) { try { report = await valuation(api, H); } catch (e) { reportErr = String((e as Error).message ?? e); } }
+  // 2) fallback: supplier bills plus the landed costs allocated on them (cached until the item's stock changes)
   const cache = new Map<string, { stamp: string; value: number | null; billed_qty: number | null }>();
-  if (stocked.length) for (const c of (await rpc("clock_service_item_cache", { p_ids: stocked.map((s) => s.item_id) })) ?? []) cache.set(c.item_id, c);
+  const need = stocked.filter((s) => !report?.has(s.item_id));
+  if (need.length) for (const c of (await rpc("clock_service_item_cache", { p_ids: need.map((s) => s.item_id) })) ?? []) cache.set(c.item_id, c);
   const fresh: unknown[] = [], billCache = new Map<string, any>();
   let calls = 0, billsOk = true;
-  for (const s of stocked) {
+  for (const s of need) {
     if (!billsOk) break;
     const c = cache.get(s.item_id);
     if (c && c.stamp === s.stamp) continue;
@@ -64,9 +69,11 @@ async function stockScan(api: string, H: RequestInit, jobs: Job[]): Promise<stri
     catch (_e) { billsOk = false; break; } // no access to bills: show the stock without a value
     for (const b of bl.bills ?? []) {
       let full = billCache.get(b.bill_id);
-      if (!full) { full = (await zget(`${api}/books/v3/bills/${b.bill_id}?organization_id=${ORG}`, H)).bill; billCache.set(b.bill_id, full); calls++; await sleep(300); }
+      if (!full) { full = (await zget(`${api}/books/v3/bills/${b.bill_id}?organization_id=${ORG}`, H)).bill; full._landed = await landed(api, H, full); calls++; billCache.set(b.bill_id, full); await sleep(300); }
       const fx = Number(full.exchange_rate) || 1;
-      for (const li of full.line_items ?? []) if (String(li.item_id) === s.item_id) { value += Number(li.item_total ?? 0) * fx; billed += Number(li.quantity ?? 0); }
+      for (const li of full.line_items ?? []) if (String(li.item_id) === s.item_id) {
+        value += (Number(li.item_total ?? 0) + (full._landed.get(String(li.line_item_id)) ?? 0)) * fx; billed += Number(li.quantity ?? 0);
+      }
     }
     cache.set(s.item_id, { stamp: s.stamp, value: Math.round(value * 100) / 100, billed_qty: billed });
     fresh.push({ item_id: s.item_id, stamp: s.stamp, value: Math.round(value * 100) / 100, billed_qty: billed });
@@ -74,19 +81,59 @@ async function stockScan(api: string, H: RequestInit, jobs: Job[]): Promise<stri
   }
   if (fresh.length) await rpc("clock_service_item_cache_set", { p_rows: fresh });
   for (const s of stocked) {
-    const c = cache.get(s.item_id), billedQty = c?.billed_qty ?? 0;
-    const v = c?.value == null ? null : billedQty > s.qty ? c.value * s.qty / billedQty : c.value;
+    let v: number | null = null, src = "landed";
+    if (report?.has(s.item_id)) v = report.get(s.item_id)!;
+    else {
+      const c = cache.get(s.item_id), billedQty = c?.billed_qty ?? 0;
+      v = c?.value == null ? null : billedQty > s.qty ? c.value * s.qty / billedQty : c.value;
+      src = "bills";
+    }
     const st = (s.job.stock ??= { value: 0, items: [] as unknown[] }) as { value: number; items: unknown[] };
-    st.items.push({ id: s.item_id, name: s.name, sku: s.sku, qty: s.qty, value: v == null ? null : Math.round(v * 100) / 100 });
+    st.items.push({ id: s.item_id, name: s.name, sku: s.sku, qty: s.qty, value: v == null ? null : Math.round(v * 100) / 100, src });
     st.value = Math.round((st.value + (v ?? 0)) * 100) / 100;
   }
-  return billsOk ? null : "no_bills_access";
+  if (!stocked.length || report) return null;
+  return billsOk ? `bills_only${reportErr ? ":" + reportErr : ""}` : "no_value_access";
+}
+
+// Inventory valuation report -> item_id => asset value (KYD). Reads the report whatever its row layout.
+async function valuation(api: string, H: RequestInit) {
+  const map = new Map<string, number>();
+  const today = new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10);
+  const walk = (o: any) => {
+    if (Array.isArray(o)) { o.forEach(walk); return; }
+    if (!o || typeof o !== "object") return;
+    const id = o.item_id ?? o.itemid;
+    const val = o.asset_value ?? o.inventory_asset_value ?? o.stock_value ?? o.item_value;
+    if (id != null && val != null && !isNaN(Number(val))) map.set(String(id), Number(val));
+    for (const k in o) if (o[k] && typeof o[k] === "object") walk(o[k]);
+  };
+  for (let page = 1; page <= 40; page++) {
+    const d = await zget(`${api}/books/v3/reports/inventoryvaluation?organization_id=${ORG}&to_date=${today}&filter_by=TransactionDate.CustomDate&per_page=500&page=${page}`, H);
+    walk(d);
+    if (!d.page_context?.has_more_page) break;
+    await sleep(300);
+  }
+  if (!map.size) throw new Error("valuation_empty");
+  return map;
+}
+
+// landed costs allocated to a bill's lines: line_item_id => amount (bill currency)
+async function landed(api: string, H: RequestInit, bill: any) {
+  const m = new Map<string, number>();
+  const add = (lc: any) => { for (const a of lc?.cost_allocations ?? []) m.set(String(a.bill_item_id), (m.get(String(a.bill_item_id)) ?? 0) + Number(a.allocated_amount ?? 0)); };
+  for (const lc of bill.landed_costs ?? bill.landedcosts ?? []) {
+    if (lc.cost_allocations) { add(lc); continue; }
+    if (!lc.landed_cost_id) continue;
+    try { add((await zget(`${api}/books/v3/bills/${bill.bill_id}/landedcosts/${lc.landed_cost_id}?organization_id=${ORG}`, H)).landed_cost); await sleep(300); } catch (_e) { /* keep the supplier cost */ }
+  }
+  return m;
 }
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return out({ error: "post_only" }, 405);
-  let body: { code?: string; action?: string; grant?: string; token?: string };
+  let body: { code?: string; action?: string; grant?: string; token?: string; item_id?: string };
   try { body = await req.json(); } catch { return out({ error: "bad_request" }, 400); }
 
   try {
@@ -130,6 +177,20 @@ Deno.serve(async (req) => {
       try { valueNote = await stockScan(api, H, jobs); } catch (e) { stockErr = String((e as Error).message ?? e); }
       const res = await rpc("clock_service_sync_jobs", { p_jobs: jobs.map(({ ref: _r, ...j }) => j), p_with_stock: !stockErr });
       return out({ ...res, stock_error: stockErr, value_note: valueNote });
+    }
+    if (body.action === "probe" && body.item_id) { // read-only check of where an item's landed value comes from
+      const refresh = await rpc("clock_zoho_refresh_get");
+      const t = await token({ grant_type: "refresh_token", refresh_token: refresh });
+      const api = t.api_domain ?? "https://www.zohoapis.com", H = { headers: { Authorization: `Zoho-oauthtoken ${t.access_token}` } };
+      const r: Record<string, unknown> = {};
+      try { r.valuation = (await valuation(api, H)).get(String(body.item_id)) ?? null; } catch (e) { r.valuation_error = String((e as Error).message ?? e); }
+      try {
+        const bl = await zget(`${api}/books/v3/bills?organization_id=${ORG}&item_id=${body.item_id}&per_page=5`, H);
+        const b = bl.bills?.[0] && (await zget(`${api}/books/v3/bills/${bl.bills[0].bill_id}?organization_id=${ORG}`, H)).bill;
+        r.bill = b ? { number: b.bill_number, fx: b.exchange_rate, keys: Object.keys(b), landed: Object.fromEntries(await landed(api, H, b)),
+          lines: (b.line_items ?? []).map((l: any) => ({ id: l.line_item_id, item_id: l.item_id, total: l.item_total, qty: l.quantity })) } : null;
+      } catch (e) { r.bill_error = String((e as Error).message ?? e); }
+      return out(r);
     }
     return out({ error: "bad_action" }, 400);
   } catch (e) {
