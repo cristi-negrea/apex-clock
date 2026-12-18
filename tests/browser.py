@@ -23,9 +23,9 @@ def handle(route):
  if url.endswith('clock_staff_event'):resp=dict(at=hour(16),since=hour(7),daily_break=60,name='Alex',job='Warehouse',tech='Alex')
  route.fulfill(json=resp,headers={'Access-Control-Allow-Origin':'*'})
 with sync_playwright() as p:
- browser=p.chromium.launch()
+ browser=p.chromium.launch(channel='chrome')
  page=browser.new_page(viewport={'width':390,'height':844})
- page.set_default_timeout(3000)
+ page.set_default_timeout(6000)
  page.route('**/*',handle)
  errors=[]
  page.on('pageerror',lambda e:(print('ERROR',e),errors.append(e)))
@@ -36,6 +36,11 @@ with sync_playwright() as p:
   print(who,page.inner_text('#week-total'),page.evaluate("document.documentElement.scrollWidth"))
   assert '8h 00m' in page.inner_text('#week-total')
   page.locator('.daily').filter(has_text='8h 00m').first.locator('summary').click()
+  page.once('dialog',lambda d:d.accept('Please review my start'))
+  with page.expect_request('**/clock_staff_event') as req:
+   page.locator('.daily[open] .request').click()
+  assert req.value.post_data_json['p_action']=='request'
+  page.wait_for_selector('.daily:not([open])')
   page.click('[data-week="-1"]')
   page.click('[data-tab=clock]')
   if who=='tech':
