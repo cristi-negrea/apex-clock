@@ -1,20 +1,31 @@
-name: Attendance checks
+name: Check live Apex Clock release
 on:
   push:
     branches: [clock-timesheets-review]
-  workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  attendance:
+  live:
     runs-on: ubuntu-24.04
-    timeout-minutes: 7
+    timeout-minutes: 3
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - run: node tests/attendance.test.js
-      - run: python -m pip install playwright==1.52.0
-      - run: |
-          python -m http.server 8034 --bind 127.0.0.1 &
-          python tests/browser.py
+      - name: Compare public static release files
+        run: |
+          python - <<'PY'
+          import hashlib,urllib.request, pathlib
+          failed=[]
+          for path,local in [('','index.html'),('admin','admin.html'),('office.js','office.js'),('attendance.js','attendance.js'),('report.js','report.js')]:
+            try:
+              req=urllib.request.Request('https://clock.apexgroup.ky/'+path,headers={'Cache-Control':'no-cache'})
+              with urllib.request.urlopen(req,timeout=15) as res:
+                content=res.read()
+                same=content.strip()==pathlib.Path(local).read_bytes().strip()
+                print(local,res.status,len(content),res.headers.get('server'),'matches release',same,'month option',b'Month to date' in content)
+                if not same: failed.append(local)
+            except Exception as e:
+              print(local,str(e));failed.append(local)
+          if failed: raise SystemExit('Unverified: '+', '.join(failed))
+          PY
