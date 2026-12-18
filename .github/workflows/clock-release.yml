@@ -1,0 +1,33 @@
+name: Verify live Apex Clock
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: |
+          python - <<'PY'
+          import urllib.request,time,pathlib
+          paths={'':'index.html','admin':'admin.html'}
+          for file in ['common.js','office.js','attendance.js','report.js','performance.js','budget.js','workbook.js','offline.js','sw.js','manifest.json','inbox.js']:
+              if pathlib.Path(file).exists(): paths[file]=file
+          for i in range(24):
+              try:
+                  for route,file in paths.items():
+                      with urllib.request.urlopen('https://clock.apexgroup.ky/'+route,timeout=10) as r:
+                          if r.read()!=pathlib.Path(file).read_bytes():raise ValueError('Waiting for '+file)
+                  print('Matched production',list(paths.values()))
+                  break
+              except Exception as e:
+                  print(e,flush=True)
+                  time.sleep(8)
+          else: raise SystemExit(1)
+          PY
