@@ -36,3 +36,8 @@ const range=context.attendancePeriod(mtd,'tech',1,'2026-12-01',day);
 assert.equal(range.days.length,14);assert.equal(range.worked,8);assert.equal(range.scheduled,8);
 assert.equal(context.attendancePeriod(mtd,'tech',1,'2028-02-01','2028-02-29').days.length,29);
 assert.equal(context.attendancePeriod(mtd,'tech',1,'2027-01-01','2027-01-01').days.length,1);
+const held=buildShifts([{...punches[0],moves:[{at:at(9),job:'A',job_id:1},{at:at(12),job_id:null}]},{...punches[1],break_min:0}]);
+const segments=matchJobs(held,appBlocks([entry('A',7,9),entry('B',9,16)]),String,[]);
+assert.equal(segments.filter(s=>s.job==='A').reduce((n,s)=>n+s.hours,0),5);
+assert.equal(segments.filter(s=>s.job==='B').reduce((n,s)=>n+s.hours,0),4);
+console.log('Crew hold and resume passed');

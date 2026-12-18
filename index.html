@@ -180,7 +180,7 @@
           <label class="lbl">Which job are you moving to?</label>
           <div class="list" data-jobs="switch"></div>
           <input type="text" id="switch-newjob" maxlength="120" placeholder="Or type a new job name" style="margin-top:8px">
-          <button class="big" id="btn-switch" disabled>Switch job</button>
+          <div id="moveCrew"></div><button class="big" id="btn-switch" disabled>Switch job</button>
         </div>
         <div id="end-box" class="hidden">
           <p class="muted">One hour for lunch after five hours of work. Deducted once per day.</p><label class="lunch"><input type="checkbox" id="tech-review"> I worked through lunch. Ask the office to review.</label>
@@ -228,7 +228,7 @@
 
 <script src="common.js"></script>
 <script src="report.js"></script>
-<script src="attendance.js"></script>
+<script src="attendance.js"></script><script src="planning.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const TOK_KEY = 'apexclock_token';
@@ -289,7 +289,7 @@ async function signIn(pin, newPin) {
 async function signOut() {
   const t = localStorage.getItem(TOK_KEY); localStorage.removeItem(TOK_KEY);
   if (t) rpc('clock_logout', { p_token: t }).catch(() => {});
-  ME = null; monthMode=false; weekBack=0; tab='clock'; await signInStart();
+  $('myPlan').replaceChildren();$('planMessage').textContent='';$('availability').open=false;$('planForm').reset(); ME = null; monthMode=false; weekBack=0; tab='clock'; await signInStart();
 }
 
 // ---------- signed in ----------
@@ -358,6 +358,7 @@ function renderClock() {
       const dayStart = ME.entries.filter(e => caymanDay(e.start_at) === caymanDay(open.start_at))[0];
       $('tech-status').innerHTML = `On <b>${esc(open.job)}</b>${open.job_so ? ` <span class="muted">${esc(open.job_so)}</span>` : ''}<br>since <b>${fmtTime(open.start_at)}</b> <span class="muted">(${fmtDur(Date.now() - new Date(open.start_at))})</span>` +
         (dayStart && dayStart.id !== open.id ? `<br><span class="muted">Day started ${fmtTime(dayStart.start_at)}</span>` : '');
+      $('moveCrew').innerHTML=ME.crew.length?'Move with me · uncheck to stay on the current job'+ME.crew.map(c=>`<label><input type="checkbox" checked value="${c.id}"> ${esc(c.name)}</label>`).join(''):'';
       $('crew').innerHTML = `<b>Your crew right now</b>` + (ME.crew.length
         ? ME.crew.map(c => `<div class="row"><span>${esc(c.name)}</span><span class="r muted">in since ${fmtTime(c.since)}</span></div>`).join('')
         : '<p class="muted" style="margin:6px 0 0">No sub-contractors are clocked in with you.</p>');
@@ -419,7 +420,7 @@ function techPunch(action) {
   const btn = $({ start: 'btn-start', switch: 'btn-switch', end: 'btn-end' }[action]);
   act(btn, async () => {
     const typed = action === 'end' ? '' : $(action + '-newjob').value.trim();
-    const r = await rpc('clock_staff_event', { p_token: tok(), p_action: action, p_job: typed ? null : (pick.job || null), p_job_name: typed || null,
+    const r = action==='switch'?await rpc('clock_switch_crew',{p_token:tok(),p_job:typed?null:pick.job||null,p_job_name:typed||null,...switchSelection()}):await rpc('clock_staff_event', { p_token: tok(), p_action: action, p_job: typed ? null : (pick.job || null), p_job_name: typed || null,
       p_review: action==='end' && $('tech-review').checked, p_note: action === 'start' ? $('start-note').value : action === 'end' ? $('end-note').value : null });
     if (action === 'start') done('var(--green)', `Started ${r.job}`, r.at, `Your sub-contractors' time now goes to this job. Switch job when you move.`);
     else if (action === 'switch') done('var(--blue)', `Now on ${r.job}`, r.at, `${r.prev_job}: ${fmtTime(r.prev_since)} – ${fmtTime(r.at)}.`);
@@ -498,7 +499,7 @@ function renderSched() {
       ${s.job ? `<br>Job: <b>${esc(s.job)}</b>` : ''}
       ${ME.kind === 'sub' && s.tech ? `<br>With: <b>${esc(s.tech)}</b>` : ''}
       ${ME.kind === 'tech' && s.subs.length ? `<br>Crew: ${esc(s.subs.join(', '))}` : ''}
-      ${s.note ? `<br><span class="muted">${esc(s.note)}</span>` : ''}</div>`).join('')).join('');
+      ${s.note ? `<br><span class="muted">${esc(s.note)}</span>` : ''}${shiftActions(s)}</div>`).join('')).join('');
 }
 
 // ---------- events ----------
@@ -544,7 +545,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) { hiddenAt = Date.now(); return; }
   if (Date.now() - hiddenAt > 120000 && ME && $('s-done').classList.contains('hidden')) loadMe();
 });
-boot();
+setupPlan();boot();
 </script>
 </body>
 </html>

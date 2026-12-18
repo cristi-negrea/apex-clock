@@ -271,7 +271,7 @@ nav button.on{color:var(--navy);background:white}
         <details open><summary>⚙️ Display</summary>
           <label><input type="checkbox" id="f-drafts"> Only drafts (not published)</label></details>
       </aside>
-      <div class="card sgcard" id="sched-grid"></div>
+      <div id="planning" class="noprint"></div><style>#planning summary{cursor:pointer;font-weight:600}#planning details[open]{width:100%;max-height:230px;overflow:auto}#planning button{margin:4px}.mg td.drop{background:#d2edff}</style><div class="card sgcard" id="sched-grid"></div>
     </div>
   </section>
 
@@ -456,9 +456,9 @@ nav button.on{color:var(--navy);background:white}
   <div id="ds-techs" class="pick"></div>
   <label>Sub-contractors on this job (they clock in with the first tech: the one you clicked on, or the first ticked)</label>
   <div id="ds-subs" class="pick"></div>
-  <label>Work to do / notes (the tech and sub-contractors see this when they clock in)<textarea id="ds-note" maxlength="1000" rows="3" placeholder="e.g. Caulking on 4 windows, install entry door"></textarea></label>
+  <label>Site address for Google Maps<input id="ds-site" maxlength="400"></label><label>Work to do / notes (the tech and sub-contractors see this when they clock in)<textarea id="ds-note" maxlength="1000" rows="3" placeholder="e.g. Caulking on 4 windows, install entry door"></textarea></label>
   <label id="ds-astpl-wrap" style="display:flex;gap:6px;align-items:center;color:inherit;font-size:14px"><input type="checkbox" id="ds-astpl"> Also save these times as a shift template</label>
-  <div id="ds-repeat-wrap"><label>Also add the same shift on</label><div id="ds-repeat" style="display:flex;gap:10px;flex-wrap:wrap;font-size:14px"></div></div>
+  <div id="ds-repeat-wrap"><label>Weeks including this one<input type="number" id="series" min="1" max="12" value="1"></label><label>Also add the same shift on</label><div id="ds-repeat" style="display:flex;gap:10px;flex-wrap:wrap;font-size:14px"></div></div>
   <div class="row"><button class="btn dan" type="button" id="ds-del">Delete</button><button class="btn" type="button" id="ds-dup">Duplicate</button><span style="flex:1"></span><button class="btn" value="cancel">Cancel</button><button class="btn pri" type="button" id="ds-save">Save</button></div>
 </form></dialog>
 
@@ -468,7 +468,7 @@ nav button.on{color:var(--navy);background:white}
   <div style="display:flex;gap:8px"><label style="flex:1">Unpaid break<select disabled id="tp-break"><option value="0">None</option><option value="15">15 min</option><option value="30">30 min</option><option value="45">45 min</option><option value="60">60 min</option></select></label>
     <label style="flex:1">Colour<select id="tp-color"></select></label></div>
   <label>Job (optional, can be changed when you use it)<select id="tp-job"></select></label>
-  <label>Work to do / notes (optional)<textarea id="tp-note" rows="2" maxlength="1000"></textarea></label>
+  <label>Site address for Google Maps<input id="tp-site" maxlength="400"></label><label>Work to do / notes (optional)<textarea id="tp-note" rows="2" maxlength="1000"></textarea></label>
   <div class="row"><button class="btn dan" type="button" id="tp-del">Delete</button><span style="flex:1"></span><button class="btn" value="cancel">Cancel</button><button class="btn pri" type="button" id="tp-save">Save template</button></div>
 </form></dialog>
 
@@ -1216,13 +1216,17 @@ function schedWeek() {
   const mon = addDays(today(), -dow - 7 * schedBack);
   return [...Array(7)].map((_, i) => addDays(mon, i));
 }
+let scheduleSequence=0;
 async function loadSched() {
+  const seq=++scheduleSequence;
   SPAN = $('sched-span').value;
   document.querySelectorAll('.wkonly').forEach(x => x.classList.toggle('hidden', SPAN === 'month'));
   const M = SPAN === 'month' ? schedMonth() : null, days = M ? M.days : schedWeek();
   try {
-    const r = await rpc('clock_admin_data', { p_code: CODE, p_from: days[0] + 'T00:00:00' + TZ_OFFSET, p_to: addDays(days[days.length - 1], 1) + 'T00:00:00' + TZ_OFFSET });
-    SCHED = { days, month: M, shifts: r.shifts.filter(s => { const d = caymanDay(s.starts_at); return d >= days[0] && d <= days[days.length - 1]; }) };
+    const [r,plan] = await Promise.all([rpc('clock_admin_data', { p_code: CODE, p_from: days[0] + 'T00:00:00' + TZ_OFFSET, p_to: addDays(days[days.length - 1], 1) + 'T00:00:00' + TZ_OFFSET }),fetchPlan(days)]);
+    if(seq!==scheduleSequence)return;
+    planState=plan;
+    SCHED = { days, month: M, edges:r.shifts, shifts: r.shifts.filter(s => { const d = caymanDay(s.starts_at); return d >= days[0] && d <= days[days.length - 1]; }) };
   } catch (e) { toast(e.message); return; }
   planLunch(SCHED.shifts); renderSched();
   if (!ALLJ || Date.now() - ALLJ_AT > 300000) allJobHours().then(() => SCHED && renderSched()).catch(() => {});
@@ -1252,7 +1256,8 @@ function filterShifts(list) {
   return list.filter(s => !off.has(String(s.job_id || 0)) && (!drafts || !s.published));
 }
 let OVER = new Map();
-function renderSched() {
+function renderSched() { if(!SCHED)return; renderScheduleGrid(); planPanel(); }
+function renderScheduleGrid() {
   OVER = overJobs();
   if (SCHED.month) return renderMonth();
   const lc = x => String(x || "").toLowerCase(); fillFilters(); const { days } = SCHED, shifts = filterShifts(SCHED.shifts), asJobs = $("sched-as").value === "jobs", q = lc($("sched-q").value).trim(), hide = $('sched-hide').checked;
@@ -1315,11 +1320,11 @@ function renderMonth() {
   const ini = n => String(n || '').split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
   const chip = s => { const jobTxt = s.job ? (D.jobs.find(j => j.id === s.job_id) || {}).name || s.job : 'No job';
     const who = s.tech ? ini(s.tech) + (s.subs.length ? ` +${s.subs.length}` : '') : 'Open';
-    return `<div class="mchip ${s.published ? '' : 'draft'}" style="--c:${shiftColor(s)}" data-shiftedit="${s.id}" title="${esc([OVER.get(s.job_id) ? '⚠️ Over the cost sheet hours' : '', shortTime(s.starts_at) + '–' + shortTime(s.ends_at), s.job, [s.tech, ...s.subs].filter(Boolean).join(', ') || 'Open shift', s.note].filter(Boolean).join('\n'))}"><b>${OVER.get(s.job_id) ? '⚠️' : ''}${shortTime(s.starts_at)}</b> ${esc(jobTxt)} <i>${esc(who)}</i></div>`; };
+    return `<div draggable="true" class="mchip ${s.published ? '' : 'draft'}" style="--c:${shiftColor(s)}" data-shiftedit="${s.id}" title="${esc([OVER.get(s.job_id) ? '⚠️ Over the cost sheet hours' : '', shortTime(s.starts_at) + '–' + shortTime(s.ends_at), s.job, [s.tech, ...s.subs].filter(Boolean).join(', ') || 'Open shift', s.note].filter(Boolean).join('\n'))}"><b>${OVER.get(s.job_id) ? '⚠️' : ''}${shortTime(s.starts_at)}</b> ${esc(jobTxt)} <i>${esc(who)}</i></div>`; };
   const MAX = 4;
   const cells = days.map(d => { const mine = shifts.filter(s => caymanDay(s.starts_at) === d), people = mine.reduce((a, s) => a + (s.tech_id ? 1 : 0) + s.sub_ids.length, 0);
     const out = d < M.first || d > M.last, dn = +d.slice(8);
-    return `<td class="${out ? 'out' : ''} ${d === today() ? 'today' : ''}" data-mday="${d}"><div class="mh"><a href="#" data-mweek="${d}" title="Open this week">${dn}</a>${mine.length ? `<span>${mine.length} shift${mine.length > 1 ? 's' : ''} · ${people} ppl</span>` : ''}</div>
+    return `<td class="${out ? 'out' : ''} ${d === today() ? 'today' : ''}" data-cell="date:0:${d}" data-mday="${d}"><div class="mh"><a href="#" data-mweek="${d}" title="Open this week">${dn}</a>${mine.length ? `<span>${mine.length} shift${mine.length > 1 ? 's' : ''} · ${people} ppl</span>` : ''}</div>
       ${mine.slice(0, MAX).map(chip).join('')}${mine.length > MAX ? `<a href="#" class="more" data-mweek="${d}">+${mine.length - MAX} more</a>` : ''}</td>`; });
   const rows = []; for (let i = 0; i < cells.length; i += 7) rows.push(`<tr>${cells.slice(i, i + 7).join('')}</tr>`);
   const total = shifts.filter(s => { const d = caymanDay(s.starts_at); return d >= M.first && d <= M.last; });
@@ -1346,16 +1351,19 @@ function openShift(s, preset) {
   const selT = new Set(shiftLead ? [shiftLead] : []);
   $('ds-techs').innerHTML = D.techs.filter(x => x.active || selT.has(x.id)).map(x => `<label><input type="checkbox" value="${x.id}" ${selT.has(x.id) ? 'checked' : ''}>${esc(x.name)}</label>`).join('');
   $('ds-job').value = s ? (s.job_id || '') : (p.job || '');
+  $('series').value=1; $('ds-site').value=s?.site||'';
   $('ds-note').value = s ? (s.note || '') : '';
   const sel = new Set(s ? s.sub_ids : (p.sub ? [p.sub] : []));
   $('ds-subs').innerHTML = D.subs.filter(x => x.active || sel.has(x.id)).map(x => `<label><input type="checkbox" value="${x.id}" ${sel.has(x.id) ? 'checked' : ''}>${esc(x.name)}</label>`).join('');
-  $('ds-repeat').innerHTML = [...Array(7)].map((_, i) => addDays(mondayOf($('ds-date').value), i)).map(d => `<label style="display:flex;gap:4px;align-items:center;color:inherit"><input type="checkbox" value="${d}">${fmtDate(d + 'T17:00:00Z').split(',')[0]}</label>`).join('');
+  $('ds-date').onchange=()=>{fillRepeat();renderBudget()};
+  function fillRepeat(){$('ds-repeat').innerHTML = [...Array(7)].map((_, i) => addDays(mondayOf($('ds-date').value), i)).map(d => `<label style="display:flex;gap:4px;align-items:center;color:inherit"><input type="checkbox" value="${d}">${fmtDate(d + 'T17:00:00Z').split(',')[0]}</label>`).join('');
+  } fillRepeat();
   $('ds-astpl').checked = false; $('ds-astpl-wrap').classList.remove('hidden'); $('ds-tpl-wrap').classList.remove('hidden');
   renderTiles(); loadTemplates();
   $('dlg-shift').showModal(); renderBudget();
 }
 const shiftArgs = s => ({ p_code: CODE, p_id: s.id, p_tech: s.tech_id || null, p_job: s.job_id || null, p_start: s.starts_at, p_end: s.ends_at,
-  p_note: s.note || '', p_subs: s.sub_ids, p_delete: false, p_break: s.break_min || 0, p_color: s.color || '' });
+  site:s.site,revision:s.revision,p_note: s.note || '', p_subs: s.sub_ids, p_delete: false, p_break: s.break_min || 0, p_color: s.color || '' });
 // ---- labour budget check (cost sheet hours vs worked + scheduled + this shift)
 function shiftBudget() {
   const id = Number($('ds-job').value), rec = id && D.jobs.find(j => j.id === id), e = estOf(rec);
@@ -1366,7 +1374,7 @@ function shiftBudget() {
   const [sh, sm] = $('ds-start').value.split(':').map(Number), [eh, em] = $('ds-end').value.split(':').map(Number);
   let len = (eh * 60 + em - sh * 60 - sm) / 60; if (len <= 0) len += 24; len = Math.max(0, len - Number($('ds-break').value) / 60);
   const ppl = Math.max(1, $('ds-techs').querySelectorAll('input:checked').length + $('ds-subs').querySelectorAll('input:checked').length);
-  const days = editingShift ? 1 : 1 + [...$('ds-repeat').querySelectorAll('input:checked')].filter(i => i.value !== $('ds-date').value).length;
+  const days = calendarDates().length;
   const mine = len * ppl * days, total = worked + planned + mine;
   return { est: e.labour_hrs, worked, planned, mine, total, over: total - e.labour_hrs };
 }
@@ -1387,31 +1395,36 @@ function renderBudget() {
 }
 ['ds-job', 'ds-start', 'ds-end', 'ds-break', 'ds-date'].forEach(id => $(id).addEventListener('change', renderBudget));
 ['ds-techs', 'ds-subs', 'ds-repeat'].forEach(id => $(id).addEventListener('change', renderBudget));
+function searchShiftFields(){return ['ds-start','ds-end','ds-date'].every(id=>$(id).value)}
 async function saveShift(del, dup) {
+  if(!del&&(!searchShiftFields()||!$('series').checkValidity())){toast('Check dates, times and number of weeks (1–12).');return}
   if (del && !confirm('Delete this shift?')) return;
   if (!del) { const b = shiftBudget(); if (b && b.over > 0 && !confirm(`This job will be ${hrs(b.over)} h over its estimated labour hours (${hrs(b.total)} h of ${hrs(b.est)} h, counting hours worked and already scheduled). Save the shift anyway?`)) return; }
   const st = $('ds-start').value, en = $('ds-end').value;
   const subs = [...$('ds-subs').querySelectorAll('input:checked')].map(i => Number(i.value));
-  const dates = [$('ds-date').value, ...(editingShift ? [] : [...$('ds-repeat').querySelectorAll('input:checked')].map(i => i.value).filter(d => d !== $('ds-date').value))];
+  const dates=calendarDates(), batch=[];
   let techs = [...$('ds-techs').querySelectorAll('input:checked')].map(i => Number(i.value));
   if (shiftLead && techs.includes(shiftLead)) techs = [shiftLead, ...techs.filter(t => t !== shiftLead)];
   let made = 0;
   try {
     for (const d of dates) {
-      const base = { p_code: CODE, p_job: $('ds-job').value ? Number($('ds-job').value) : null, p_start: `${d}T${st}:00${TZ_OFFSET}`,
+      const base = { revision:SCHED.shifts.find(s=>s.id===editingShift)?.revision,site:$('ds-site').value, p_code: CODE, p_job: $('ds-job').value ? Number($('ds-job').value) : null, p_start: `${d}T${st}:00${TZ_OFFSET}`,
         p_end: `${en <= st ? addDays(d, 1) : d}T${en}:00${TZ_OFFSET}`, p_note: $('ds-note').value, p_delete: !!del,
         p_break: Number($('ds-break').value), p_color: $('ds-color').value };
-      await rpc('clock_admin_save_shift', { ...base, p_id: dup ? null : editingShift, p_tech: techs[0] || null, p_subs: subs }); made++;
+      batch.push({ ...base, p_id: dup ? null : editingShift, p_tech: techs[0] || null, p_subs: subs }); made++;
       if (del) break;
       for (const t of techs.slice(1)) {
         const startMs = new Date(base.p_start).getTime();
         if (SCHED.shifts.some(x => x.tech_id === t && new Date(x.starts_at).getTime() === startMs && (x.job_id || null) === base.p_job)) continue;
-        await rpc('clock_admin_save_shift', { ...base, p_id: null, p_tech: t, p_subs: [] }); made++;
+        batch.push({ ...base, p_id: null, p_tech: t, p_subs: [] }); made++;
       }
     }
-    if (!del && !editingShift && $('ds-astpl').checked) { await rpc('clock_admin_save_template', { p_code: CODE, p_id: null, p_start: st, p_end: en, p_break: Number($('ds-break').value),
-      p_color: $('ds-color').value, p_job: $('ds-job').value ? Number($('ds-job').value) : null, p_note: $('ds-note').value, p_delete: false }); loadTemplates(); }
-  } catch (e) { toast(e.message); return; }
+    await savePlan(batch);
+  } catch(e){toast(e.message);return}
+  try {
+    if (!del && !editingShift && $('ds-astpl').checked) { await rpc('clock_plan_templates', {p_code:CODE,p_save:{ site:$('ds-site').value,p_id: null, p_start: st, p_end: en, p_break: Number($('ds-break').value),
+      p_color: $('ds-color').value, p_job: $('ds-job').value ? Number($('ds-job').value) : null, p_note: $('ds-note').value, p_delete: false }}); loadTemplates(); }
+  } catch(e){$('dlg-shift').close();toast('Shifts saved. Template failed. '+e.message);loadSched();return}
   $('dlg-shift').close(); toast(del ? 'Deleted' : dup ? 'Duplicated as a draft' : made > 1 ? `Saved ${made} shifts` : 'Saved'); loadSched();
 }
 $('ds-save').onclick = () => saveShift(false); $('ds-del').onclick = () => saveShift(true); $('ds-dup').onclick = () => saveShift(false, true);
@@ -1423,7 +1436,8 @@ $('sched-grid').addEventListener('click', async e => {
   if (dupB || delB) {
     const s = SCHED.shifts.find(x => x.id == (dupB || delB).dataset[dupB ? 'dup' : 'del']);
     if (delB && !confirm('Delete this shift?')) return;
-    try { await rpc('clock_admin_save_shift', delB ? { ...shiftArgs(s), p_delete: true } : { ...shiftArgs(s), p_id: null }); } catch (err) { toast(err.message); return; }
+    if(dupB){openShift(s);toast('Choose another time or crew, then click Duplicate.');return}
+    try { await savePlan(delB ? { ...shiftArgs(s), p_delete: true } : { ...shiftArgs(s), p_id: null }); } catch (err) { toast(err.message); return; }
     toast(delB ? 'Deleted' : 'Duplicated as a draft'); loadSched(); return;
   }
   if (e.target.closest('[data-shiftedit]')) return;
@@ -1435,11 +1449,11 @@ $('sched-grid').addEventListener('click', async e => {
 // drag a shift to another cell: move it (Alt/Option = copy)
 let dragId = null, dragFrom = null;
 $('sched-grid').addEventListener('dragstart', e => { const el = e.target.closest('[data-shiftedit]'); if (!el) return;
-  dragId = Number(el.dataset.shiftedit); dragFrom = el.closest('[data-cell]').dataset.cell; e.dataTransfer.effectAllowed = 'copyMove'; });
+  e.dataTransfer.setData('text/plain',el.dataset.shiftedit);dragId = Number(el.dataset.shiftedit); dragFrom = el.closest('[data-cell]').dataset.cell; e.dataTransfer.effectAllowed = 'copyMove'; });
 $('sched-grid').addEventListener('dragover', e => { const c = e.target.closest('[data-cell]'); if (!c || dragId == null) return; e.preventDefault();
-  e.dataTransfer.dropEffect = e.altKey ? 'copy' : 'move'; document.querySelectorAll('.sg td.drop').forEach(x => x !== c && x.classList.remove('drop')); c.classList.add('drop'); });
+  e.dataTransfer.dropEffect = e.altKey ? 'copy' : 'move'; document.querySelectorAll('.sg td.drop,.mg td.drop').forEach(x => x !== c && x.classList.remove('drop')); c.classList.add('drop'); });
 $('sched-grid').addEventListener('dragleave', e => { const c = e.target.closest('[data-cell]'); if (c && !c.contains(e.relatedTarget)) c.classList.remove('drop'); });
-$('sched-grid').addEventListener('dragend', () => { dragId = null; document.querySelectorAll('.sg td.drop').forEach(x => x.classList.remove('drop')); });
+$('sched-grid').addEventListener('dragend', () => { dragId = null; document.querySelectorAll('.sg td.drop,.mg td.drop').forEach(x => x.classList.remove('drop')); });
 $('sched-grid').addEventListener('drop', async e => {
   const c = e.target.closest('[data-cell]'); if (!c || dragId == null) return; e.preventDefault();
   const s = SCHED.shifts.find(x => x.id === dragId), copy = e.altKey, to = c.dataset.cell; dragId = null;
@@ -1454,13 +1468,13 @@ async function moveShift(s, from, to, copy) {
   else if (tt === 'sub') { a.p_subs = [...new Set(s.sub_ids.filter(x => !(ft === 'sub' && x === Number(fid))).concat(n))]; }
   else if (tt === 'open') { a.p_tech = null; a.p_subs = []; }
   else if (tt === 'job') a.p_job = n || null;
-  try { await rpc('clock_admin_save_shift', a); } catch (err) { toast(err.message); return; }
+  try { await savePlan(a); } catch (err) { toast(err.message); return; }
   toast(copy ? 'Copied as a draft' : 'Moved'); loadSched();
 }
 $('btn-publish').onclick = async () => {
   const d = SCHED.days, n = SCHED.shifts.filter(s => !s.published).length;
   if (!confirm(`Publish ${n} draft shift(s) for this ${SCHED.month ? 'month' : 'week'}? The techs and sub-contractors on them will see them in their Schedule.`)) return;
-  try { const r = await rpc('clock_admin_publish', { p_code: CODE, p_from: d[0] + 'T00:00:00' + TZ_OFFSET, p_to: addDays(d[d.length - 1], 1) + 'T00:00:00' + TZ_OFFSET }); toast(`Published ${r.published} shift(s)`); }
+  try { const r = await rpc('clock_plan_publish', { p_code: CODE, p_from: d[0] + 'T00:00:00' + TZ_OFFSET, p_to: addDays(d[d.length - 1], 1) + 'T00:00:00' + TZ_OFFSET }); toast(`Published ${r.published} shift(s)`); }
   catch (e) { toast(e.message); return; }
   loadSched();
 };
@@ -1475,16 +1489,16 @@ $('btn-copy-week').onclick = async () => {
   const prev = r.shifts.filter(s => { const d = caymanDay(s.starts_at); return d >= prevFrom && d < days[0]; });
   if (!prev.length) { toast('Last week has no shifts to copy.'); return; }
   try {
-    for (const s of prev) await rpc('clock_admin_save_shift', { ...shiftArgs(s), p_id: null,
-      p_start: new Date(new Date(s.starts_at).getTime() + 7 * 864e5).toISOString(), p_end: new Date(new Date(s.ends_at).getTime() + 7 * 864e5).toISOString() });
-  } catch (e) { toast(e.message); }
+    await savePlan(prev.map(s=>({ ...shiftArgs(s), p_id: null,
+      p_start: new Date(new Date(s.starts_at).getTime() + 7 * 864e5).toISOString(), p_end: new Date(new Date(s.ends_at).getTime() + 7 * 864e5).toISOString() })));
+  } catch (e) { toast(e.message);return; }
   toast(`Copied ${prev.length} shift(s) as drafts`); loadSched();
 };
 
 // ---------- shift templates (pick one when adding a shift) ----------
 let TPL = [], editingTpl = null, shiftLead = null;
 const hhmm = t => { const [h, m] = t.split(':').map(Number); return `${h % 12 || 12}${m ? ':' + String(m).padStart(2, '0') : ''}${h < 12 ? 'a' : 'p'}`; };
-async function loadTemplates() { try { TPL = await rpc('clock_admin_templates', { p_code: CODE }); } catch (e) { TPL = []; } renderTiles(); }
+async function loadTemplates() { try { TPL = await rpc('clock_plan_templates', { p_code: CODE }); } catch (e) { TPL = []; } renderTiles(); }
 function jobSelectHtml(first) { return $('ds-job').innerHTML.replace('— none —', first); }
 function renderTiles() {
   $('ds-tiles').innerHTML = TPL.map(t => `<div class="tile" style="--c:${t.color || (t.job_id ? AUTO[t.job_id % AUTO.length] : '#5b8c1a')}">
@@ -1499,6 +1513,8 @@ $('ds-tiles').addEventListener('click', e => {
   $('ds-start').value = t.start; $('ds-end').value = t.end; $('ds-break').value = String(t.break_min || 0); $('ds-color').value = t.color || '';
   if (t.job_id && !$('ds-job').value) $('ds-job').value = String(t.job_id);
   if (t.note && !$('ds-note').value.trim()) $('ds-note').value = t.note;
+  if(t.site&&!$('ds-site').value.trim())$('ds-site').value=t.site;
+  renderBudget();
   $('ds-tiles').querySelectorAll('.tile').forEach(x => x.classList.toggle('sel', x.contains(u)));
 });
 $('ds-newtpl').onclick = () => openTpl(null);
@@ -1508,13 +1524,14 @@ function openTpl(t) {
   $('tp-start').value = t ? t.start : '07:00'; $('tp-end').value = t ? t.end : '16:00'; autoLunch('tp');
   $('tp-color').innerHTML = COLORS.map(([v, n]) => `<option value="${v}">${n}</option>`).join(''); $('tp-color').value = t ? (t.color || '') : '';
   $('tp-job').innerHTML = jobSelectHtml('— no job —'); $('tp-job').value = t && t.job_id ? String(t.job_id) : '';
+  $('tp-site').value=t?.site||'';
   $('tp-note').value = t ? (t.note || '') : '';
   $('dlg-tpl').showModal();
 }
 async function saveTpl(del) {
   if (del && !confirm('Delete this template? Shifts already made from it stay.')) return;
-  try { await rpc('clock_admin_save_template', { p_code: CODE, p_id: editingTpl, p_start: $('tp-start').value, p_end: $('tp-end').value, p_break: Number($('tp-break').value),
-    p_color: $('tp-color').value, p_job: $('tp-job').value ? Number($('tp-job').value) : null, p_note: $('tp-note').value, p_delete: !!del }); }
+  try { await rpc('clock_plan_templates', {p_code:CODE,p_save:{site:$('tp-site').value,p_id:editingTpl, p_start: $('tp-start').value, p_end: $('tp-end').value, p_break: Number($('tp-break').value),
+    p_color: $('tp-color').value, p_job: $('tp-job').value ? Number($('tp-job').value) : null, p_note: $('tp-note').value, p_delete: !!del }}); }
   catch (e) { toast(e.message); return; }
   $('dlg-tpl').close(); await loadTemplates(); toast(del ? 'Template deleted' : 'Template saved');
 }
@@ -1605,5 +1622,5 @@ $('btn-mail-test').onclick = async () => {
   b.disabled = false; b.textContent = "Send this week's email now";
 };
 </script>
-<script src="attendance.js"></script><script src="office.js"></script><script src="workbook.js"></script><script src="budget.js"></script><script src="performance.js"></script><script>if(CODE)login(CODE);</script></body>
+<script src="attendance.js"></script><script src="office.js"></script><script src="workbook.js"></script><script src="budget.js"></script><script src="performance.js"></script><script src="planner.js"></script><script>if(CODE)login(CODE);</script></body>
 </html>
