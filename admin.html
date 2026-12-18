@@ -1008,7 +1008,13 @@ const hrs = x => (x || 0).toFixed(1);
 const pct = x => isFinite(x) ? (x * 100).toFixed(1) + '%' : '—';
 async function loadLabour() { if (!LAB) LAB = await rpc('clock_admin_labour', { p_code: CODE, p_values: null }); return LAB; }
 // all-time hours per job (estimates are for the whole job, not a period); cached for 5 minutes
+let hoursPending;
 async function allJobHours(force) {
+  if(hoursPending)return hoursPending;
+  hoursPending=fetchJobHours(force);
+  try{return await hoursPending}finally{hoursPending=null}
+}
+async function fetchJobHours(force) {
   if (ALLJ && !force && Date.now() - ALLJ_AT < 300000) return ALLJ;
   await loadLabour();
   const r = await rpc('clock_admin_data', { p_code: CODE, p_from: '2024-01-01T00:00:00' + TZ_OFFSET, p_to: addDays(today(), 1) + 'T00:00:00' + TZ_OFFSET });
@@ -1054,9 +1060,11 @@ async function loadJobHours() {
   $('jh-list').innerHTML = '<p class="muted">Loading…</p>'; $('jh-detail').classList.add('hidden'); $('jh-list').classList.remove('hidden');
   try {
     await loadLabour();
-    const [r] = await Promise.all([rpc('clock_admin_data', { p_code: CODE, p_from: mondayOf(from) + 'T00:00:00' + TZ_OFFSET, p_to: addDays(to, 1) + 'T00:00:00' + TZ_OFFSET }), allJobHours(true)]);
+    const whole=from==='2024-01-01' && to===today();
+    const [r] = await Promise.all([rpc('clock_admin_data', { p_code: CODE, p_from: mondayOf(from) + 'T00:00:00' + TZ_OFFSET, p_to: addDays(to, 1) + 'T00:00:00' + TZ_OFFSET }), whole?null:allJobHours(true)]);
     D.jobs = r.jobs; renderJobs();
     JH = { from, to, jobs: jobCosting(r, { from, to }, LAB, { tech: techName, sub: subName }) };
+    if(whole){ALLJ=new Map(JH.jobs.filter(j=>j.job_id).map(j=>[j.job_id,j]));ALLJ_AT=Date.now()}
   } catch (e) { $('jh-list').innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
   renderJobList();
 }
