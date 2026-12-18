@@ -80,6 +80,9 @@
   .shift { border-left:4px solid var(--blue); }
   .shift.today { border-left-color:var(--green); }
   .flag { display:inline-block; font-size:11px; font-weight:600; padding:2px 7px; border-radius:20px; background:#fdecec; color:#9b2c2c; margin-left:4px; }
+#sheet-range{grid-template-columns:1fr 1fr;margin-bottom:14px}
+#sheet-range button{padding:11px 4px;font-size:15px}
+.weeknav #week-label:only-child,.weeknav.month{justify-content:center}
 #week-total{display:flex;justify-content:space-between;text-align:center;gap:4px}
 #week-total b,#elapsed strong{display:block;font-variant-numeric:tabular-nums}
 #week-total small,.daily small{color:var(--muted)}
@@ -191,6 +194,9 @@
 
     <!-- HOURS tab -->
     <div id="v-hours" class="hidden">
+      <div id="sheet-range" class="seg hidden" role="group" aria-label="Timesheet period">
+        <button data-range="week">Week</button><button data-range="month">Month to date</button>
+      </div>
       <div class="weeknav"><button data-week="-1">‹</button><b id="week-label"></b><button data-week="1">›</button></div>
       <div class="card" id="week-total"></div>
       <div id="hours-list"></div>
@@ -276,14 +282,14 @@ async function signIn(pin, newPin) {
   try {
     const r = await rpc('clock_login', { p_kind: role, p_id: person.id, p_pin: pin, p_new_pin: newPin });
     localStorage.setItem(TOK_KEY, r.token);
-    tab = 'clock'; weekBack = 0;
+    tab = 'clock'; weekBack = 0; monthMode=false;
     await loadMe();
   } catch (e) { showErr('pin-err', e.message); if (!$('s-pin').classList.contains('hidden')) validatePin(); else { openPin(); showErr('pin-err', e.message); } }
 }
 async function signOut() {
   const t = localStorage.getItem(TOK_KEY); localStorage.removeItem(TOK_KEY);
   if (t) rpc('clock_logout', { p_token: t }).catch(() => {});
-  ME = null; weekBack=0; tab='clock'; await signInStart();
+  ME = null; monthMode=false; weekBack=0; tab='clock'; await signInStart();
 }
 
 // ---------- signed in ----------
@@ -427,14 +433,25 @@ function weekRange(back) {
   const mon = addDays(todayYmd(), -dow - 7 * back);
   return [mon, addDays(mon, 6)];
 }
+let monthMode=false;
 function renderHours(){
- const [from,to]=weekRange(weekBack);
+ const technician=ME.kind==='tech';
+ const monthly=technician && monthMode;
+ const today=todayYmd();
+ const [from,to]=monthly?[today.slice(0,7)+'-01',today]:weekRange(weekBack);
+ $('sheet-range').classList.toggle('hidden',!technician);
+ document.querySelectorAll('[data-range]').forEach(b=>{
+   const active=b.dataset.range===(monthly?'month':'week');
+   b.classList.toggle('sel',active);b.setAttribute('aria-pressed',String(active));
+ });
+ document.querySelectorAll('[data-week]').forEach(b=>b.hidden=monthly);
+ $('week-label').parentElement.classList.toggle('month',monthly);
  $('week-label').textContent=dayLabel(from)+' – '+dayLabel(to);
  document.querySelector('[data-week="1"]').disabled=!weekBack;
  document.querySelector('[data-week="-1"]').disabled=weekBack>=5;
- const w=attendanceWeek(ME,ME.kind,ME.id,from);
+ const w=attendancePeriod(ME,ME.kind,ME.id,from,to);
  $('week-total').innerHTML=[['Scheduled',clockDuration(w.scheduled)],['Worked',clockDuration(w.worked)],['Difference',clockDelta(w.worked-w.scheduled)]].map(([k,v])=>`<div><small>${k}</small><b>${v}</b></div>`).join('');
- $('hours-list').innerHTML=w.days.map(d=>{
+ $('hours-list').innerHTML=(monthly?w.days.slice().reverse():w.days).map(d=>{
    const req=ME.requests?.find(x=>x.day===d.date);
    return `<details class="card daily"><summary><div class="row"><b>${dayLabel(d.date)}</b><strong class="r">${clockDuration(d.worked)}</strong></div>
     <div class="muted">${d.entries.length?timePair({start:d.entries[0].start,end:d.entries.at(-1).end}):'No entries'} · ${d.minutes}m lunch</div>
@@ -499,6 +516,7 @@ document.addEventListener('click', e => {
   else if (b.dataset.act === 'show-switch') { pick = {}; $('switch-box').classList.remove('hidden'); $('end-box').classList.add('hidden'); document.querySelectorAll('.sel').forEach(x => x.classList.remove('sel')); b.classList.add('sel'); validate(); }
   else if (b.dataset.act === 'show-end') { pick = {}; $('end-box').classList.remove('hidden'); $('switch-box').classList.add('hidden'); document.querySelectorAll('.sel').forEach(x => x.classList.remove('sel')); b.classList.add('sel'); validate(); }
   else if (b.dataset.tab) { setTab(b.dataset.tab); }
+  else if (b.dataset.range) { monthMode=b.dataset.range==='month'; renderHours(); }
   else if (b.dataset.week) { weekBack = Math.max(0, weekBack - Number(b.dataset.week)); renderHours(); }
   else if (b.dataset.tech) { pick.tech = Number(b.dataset.tech); document.querySelectorAll('[data-tech]').forEach(x => x.classList.toggle('sel', x === b)); validate(); }
   else if (b.dataset.job) { const box = b.closest('[data-jobs]'); pick.job = Number(b.dataset.job); box.querySelectorAll('[data-job]').forEach(x => x.classList.toggle('sel', x === b)); box.nextElementSibling.value = ''; validate(); }

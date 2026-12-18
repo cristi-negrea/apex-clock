@@ -35,6 +35,17 @@ with sync_playwright() as p:
   page.click('[data-tab=hours]')
   print(who,page.inner_text('#week-total'),page.evaluate("document.documentElement.scrollWidth"))
   assert '8h 00m' in page.inner_text('#week-total')
+  if who=='tech':
+   page.click('[data-range=month]')
+   assert page.locator('.daily').count()==int(day[-2:])
+   assert page.locator('.daily').first.locator('[data-request]').get_attribute('data-request')==day
+   assert page.locator('.daily').last.locator('[data-request]').get_attribute('data-request')==day[:-2]+'01'
+   assert '8h 00m' in page.inner_text('#week-total')
+   assert page.locator('[data-week="-1"]').is_hidden()
+   page.click('[data-range=week]')
+   assert page.locator('.daily').count()==7
+  else:
+   assert page.locator('[data-range=month]').is_hidden()
   page.locator('.daily').filter(has_text='8h 00m').first.locator('summary').click()
   assert page.evaluate('document.documentElement.scrollWidth')<=390
   page.once('dialog',lambda d:d.accept('Please review my start'))

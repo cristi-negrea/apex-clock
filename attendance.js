@@ -1,13 +1,17 @@
-// One weekly view shared by staff and office. Dates are Cayman shift-start dates.
+// Shared staff and office totals. Dates are Cayman shift-start dates.
 function attendanceWeek(data,kind,id,from) {
-  const tech=kind==='tech', pid=kind+'_id';
+  return attendancePeriod(data,kind,id,from,addDays(from,6));
+}
+function attendancePeriod(data,kind,id,from,to) {
+  const tech=kind==='tech';
+  const count=1+(Date.parse(to)-Date.parse(from))/86400000;
   const blocks=tech ? techEntries(data.entries||data.tech_time).filter(e=>e.tech_id===id).map(e=>({
     ...e,label:jobLabel(e.job,e.job_so),start:e.startMs,end:e.endMs
   })) : buildShifts(data.punches).filter(s=>s.sub_id===id).map(s=>({
     ...s,label:'With '+(data.tech_names?.[s.tech_id]||data.techs?.find(t=>t.id===s.tech_id)?.name||'?'),start:s.inMs,end:s.outMs
   }));
-  const events=(data.events||[]).filter(e=>e.role===kind&&e.person===id&&e.workday>=from&&e.workday<=addDays(from,6));
-  const days=Array.from({length:7},(_,i)=>{
+  const events=(data.events||[]).filter(e=>e.role===kind&&e.person===id&&e.workday>=from&&e.workday<=to);
+  const days=Array.from({length:count},(_,i)=>{
     const date=addDays(from,i);
     const shifts=data.shifts.filter(s=>s.published&&caymanDay(s.starts_at)===date&&(tech?s.tech_id===id:s.sub_ids.includes(id)));
     const entries=blocks.filter(b=>b.day===date);

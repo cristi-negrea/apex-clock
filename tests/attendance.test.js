@@ -31,3 +31,8 @@ context.planLunch(data.shifts);
 assert.equal(data.shifts.filter(s=>s.job==='A').reduce((a,s)=>a+s.break_min,0),30);
 assert.equal(data.shifts[1].break_min,30);
 assert.equal(data.shifts[1].lunchByPerson['sub:2'],30);
+const mtd={entries:[entry('A',7,16,60),entry('A',31,40,60)],shifts:[schedule('A',7,16),schedule('A',31,40)]};
+const range=context.attendancePeriod(mtd,'tech',1,'2026-12-01',day);
+assert.equal(range.days.length,14);assert.equal(range.worked,8);assert.equal(range.scheduled,8);
+assert.equal(context.attendancePeriod(mtd,'tech',1,'2028-02-01','2028-02-29').days.length,29);
+assert.equal(context.attendancePeriod(mtd,'tech',1,'2027-01-01','2027-01-01').days.length,1);
