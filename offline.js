@@ -44,7 +44,7 @@ const clockMobile=(()=>{
   const hash=await fingerprint(t);
   let m;
   try{
-   m=await rpc('clock_staff_sheet',{p_token:t});
+   m=await rpc('clock_mobile_sheet',{p_token:t});
    if(!m?.kind)throw Error('No staff data.');
    cacheOnly=false;
   }catch(e){
@@ -59,18 +59,19 @@ const clockMobile=(()=>{
    let changed=false;
    for(const o of list(owner)){
     if(o.sent){
-     if(m.requests?.some(r=>r.day===caymanDay(o.at)&&r.resolved&&Date.parse(r.resolved)>=Date.parse(o.at)))remove(o);
+     if(Array.isArray(m.pending_ids)&&!m.pending_ids.includes(o.id))remove(o);
      continue;
     }
     try{await transmit(o,true);changed=true}
     catch(e){if(e.code==='signed_out')throw e;o.issue=e.message;save(o);break}
    }
-   if(changed)m=await rpc('clock_staff_sheet',{p_token:t});
+   if(changed)m=await rpc('clock_mobile_sheet',{p_token:t});
    if(t!==tok()||owner!==identity(m))throw Error('Session changed.');
    try{localStorage.setItem('apex.snapshot',JSON.stringify({hash,saved:Date.now(),data:m}))}
    catch{localStorage.removeItem('apex.snapshot');toastMobile('Storage full. Offline schedule unavailable.')}
   }
   notice(m);
+  if(list(owner).length)m.confirmed=structuredClone(m);
   for(const o of list(owner))overlay(m,o);
   alerts(m);
   return m;
@@ -81,10 +82,10 @@ const clockMobile=(()=>{
   try{
    const data=Object.fromEntries(Object.entries(args).filter(([k])=>k!=='p_token').map(([k,v])=>[k.slice(2),v]));
    const previous=list(owner).at(-1);
-   if(previous&&previous.data.action===data.action&&previous.data.job===data.job&&previous.data.job_name===data.job_name)throw Error('Already pending. Refresh to see the last action.');
+   if(previous&&caymanDay(previous.at)===todayYmd()&&previous.data.action===data.action&&previous.data.job===data.job&&previous.data.job_name===data.job_name)throw Error('Already pending. Refresh to see the last action.');
    const o={owner,id:crypto.randomUUID(),at:new Date().toISOString(),data};
    save(o);
-   if(!previous&&!cacheOnly&&navigator.onLine){
+   if((!previous||(previous.sent&&caymanDay(previous.at)!==todayYmd()))&&!cacheOnly&&navigator.onLine){
     try{return await transmit(o,false)}
     catch(e){
      if(e.code==='signed_out')throw e;

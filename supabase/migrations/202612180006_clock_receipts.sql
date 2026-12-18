@@ -43,3 +43,18 @@ begin
 end $$;
 revoke all on function public.clock_submit_event from public;
 grant execute on function public.clock_submit_event to anon,authenticated;
+
+-- Return the authoritative pending IDs, including requests older than the visible calendar.
+create function public.clock_mobile_sheet(p_token text) returns jsonb
+language plpgsql security definer set search_path='' as $$
+declare m jsonb:=public.clock_staff_sheet(p_token);
+begin
+ if m ? 'error' then return m; end if;
+ return m||jsonb_build_object('pending_ids',coalesce((
+  select jsonb_agg(p.operation) from apexclock.punch_receipts p
+  join apexclock.attendance_events e on e.id=p.review_id
+  where p.role=m->>'kind' and p.person=(m->>'id')::bigint and e.resolved is null
+ ),'[]'::jsonb));
+end $$;
+revoke all on function public.clock_mobile_sheet from public;
+grant execute on function public.clock_mobile_sheet to anon,authenticated;

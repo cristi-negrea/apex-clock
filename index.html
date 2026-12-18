@@ -288,7 +288,7 @@ async function signIn(pin, newPin) {
   } catch (e) { showErr('pin-err', e.message); if (!$('s-pin').classList.contains('hidden')) validatePin(); else { openPin(); showErr('pin-err', e.message); } }
 }
 async function signOut() {
-  clockMobile.clear();
+  show('loading'); clockMobile.clear();
   const t = localStorage.getItem(TOK_KEY); localStorage.removeItem(TOK_KEY);
   if (t) rpc('clock_logout', { p_token: t }).catch(() => {});
   ME = null; monthMode=false; weekBack=0; tab='clock'; await signInStart();
@@ -454,7 +454,7 @@ function renderHours(){
  $('week-label').textContent=dayLabel(from)+' – '+dayLabel(to);
  document.querySelector('[data-week="1"]').disabled=!weekBack;
  document.querySelector('[data-week="-1"]').disabled=weekBack>=5;
- const w=attendancePeriod(ME,ME.kind,ME.id,from,to);
+ const w=attendancePeriod(ME.confirmed||ME,ME.kind,ME.id,from,to);
  $('week-total').innerHTML=[['Scheduled',clockDuration(w.scheduled)],['Worked',clockDuration(w.worked)],['Difference',clockDelta(w.worked-w.scheduled)]].map(([k,v])=>`<div><small>${k}</small><b>${v}</b></div>`).join('');
  $('hours-list').innerHTML=(monthly?w.days.slice().reverse():w.days).map(d=>{
    const req=ME.requests?.find(x=>x.day===d.date);

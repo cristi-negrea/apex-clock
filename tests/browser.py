@@ -15,7 +15,7 @@ def handle(route):
  url=route.request.url
  if url.startswith('http://127.0.0.1:'):return route.continue_()
  resp={}
- if url.endswith('clock_staff_sheet'):resp=dict(data,**(t if who=='tech' else s),kind=who,entries=[entry],requests=[],crew=[],tech_names={'1':t['name']})
+ if url.endswith('clock_mobile_sheet'):resp=dict(data,**(t if who=='tech' else s),kind=who,entries=[entry],requests=[],crew=[],tech_names={'1':t['name']})
  if url.endswith('clock_admin_data') or url.endswith('clock_office_sheet'):resp=data
  if url.endswith('clock_review'):
   args=route.request.post_data_json
@@ -150,3 +150,13 @@ with sync_playwright() as p:
  assert len(sent)==1 and sent[0]['p_operation']==pending['id'] and sent[0]['p_at']==pending['at'] and sent[0]['p_delayed']
  assert not errors
  print('Offline shell, schedule, punch, reload, timestamp and sync passed')
+ data['pending_ids']=[]
+ page.reload()
+ page.wait_for_selector('#me-name')
+ assert page.evaluate("!Object.keys(localStorage).some(k=>k.startsWith('apex.op.'))")
+ assert len(sent)==1
+ page.click('#s-app summary')
+ page.check('[data-alert=schedule]')
+ assert 'Warehouse' in page.inner_text('#staffAlerts')
+ assert not errors
+ print('Office resolution cleared pending badge without a second submission')

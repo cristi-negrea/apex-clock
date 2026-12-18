@@ -54,7 +54,7 @@ async function rpc(fn, args = {}) {
     res = await fetch(`${SB_URL}/rest/v1/rpc/${fn}`, {
       method: 'POST',
       headers: { 'apikey': SB_KEY, 'Content-Type': 'application/json' },
-      signal: ['clock_staff_sheet','clock_submit_event'].includes(fn)&&AbortSignal.timeout ? AbortSignal.timeout(12000) : undefined,
+      signal: ['clock_mobile_sheet','clock_submit_event'].includes(fn)&&AbortSignal.timeout ? AbortSignal.timeout(12000) : undefined,
       body: JSON.stringify(args)
     });
   } catch (e) {
