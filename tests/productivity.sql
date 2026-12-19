@@ -42,4 +42,12 @@ do $$ begin
  assert public.clock_fy_override('fixture','SG-1','{"rate:tech:1":null}')->'overrides'='{"revenue":{"amount":100,"note":"Invoice"}}'::jsonb;
  assert public.clock_fy_productivity('fixture')->'budgets'->'SG-1'->'inputs'->>'other'='20';
 end $$;
+\ir ../supabase/migrations/202612190005_clock_daily_wiw.sql
+do $$ declare rows_in jsonb:='[{"person":"Test","day":"2026-04-02","site":"SG-1","company":"Apex Group","start":"2026-04-02T07:00:00-05:00","end":"2026-04-02T16:00:00-05:00","reg":8,"ot":0,"double":0,"break_min":60,"codes":["SG-1"],"ap":[]}]';
+begin
+ assert public.clock_import_wiw('wrong',rows_in) ? 'error';
+ assert public.clock_import_wiw('fixture',rows_in)->>'added'='1';
+ assert public.clock_import_wiw('fixture',rows_in)->>'skipped'='1';
+ assert public.clock_import_wiw('fixture',jsonb_set(rows_in,'{0,reg}','18')) ? 'error';
+end $$;
 rollback;

@@ -92,6 +92,19 @@ with sync_playwright() as p:
   page.click('[data-tab='+tab+']')
   page.wait_for_timeout(140)
  assert not errors
+ page.select_option('#period-choice',day[:7])
+ page.wait_for_selector('#weekly-return')
+ page.check('#show-plan')
+ page.wait_for_selector('#sheet-body .muted:has-text("Scheduled")')
+ page.select_option('#period-choice','week')
+ page.wait_for_selector('[data-decision=approve]')
+ data['jobs'].append(dict(id=99,name='No punches yet',active=True,stock_items=[]))
+ page.click('[data-tab=match]')
+ page.click('[data-active-row]:has-text("No punches yet")')
+ page.wait_for_selector('#jd-file',state='attached')
+ page.click('#jd-back')
+ data['jobs'].pop()
+ assert not errors
  print('smoke passed')
  import openpyxl,csv
  t.update(rate=40)

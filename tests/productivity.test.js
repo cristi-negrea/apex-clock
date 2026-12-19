@@ -54,3 +54,18 @@ assert.equal(stale({cells:{...base,B1:undefined},stale:['B1']}),true);
 assert.equal(stale({cells:{...base,D3:undefined}}),true);
 assert.equal(stale({cells:base,stale:['B2']}),true);
 console.log('Cost sheet tabs with a blank Bucking cell stay selectable; unsaved formulas are still flagged');}
+vm.runInContext(fs.readFileSync('daily-import.js','utf8'),ctx);
+{
+ const cells={},num=Date.parse('2026-11-07T00:00:00Z')/86400000+25569;
+ ['First Name','Last Name','Date','Start Time','End Time','Unpaid Breaks','Regular','OT','Double OT','Job Site'].forEach((v,i)=>cells[String.fromCharCode(65+i)+'1']=v);
+ Object.assign(cells,{A2:'Alex',B2:'Example',C2:num,D2:num+7/24,E2:num+17/24,F2:60,G2:8,H2:1,I2:0,J2:'SG-999'});
+ const parse=()=>ctx.dailyRows([{name:'Apex Group',cells}],'2026-11-08');
+ const data={...live,techs:[{name:'Alex Example',id:1}],jobs:[{id:9,zoho_number:'SG-999',active:true,name:'Active'}]};
+ const run=(hours={},l={...data,tech_time:[]})=>ctx.reconcileDaily(parse(),{...packet,source:{...packet.source,hours}},l,{},'2026-11-08');
+ assert.equal(run().totals.get('SG-999'),9);
+ assert.equal(run({old:parse().entries[0]}).duplicates,1);
+ assert.equal(run({},data).ready.length,0);
+ cells.F2=0;
+ assert.equal(parse().issues.length,1);
+ console.log('Daily import preserves breaks and OT, skips repeat rows and holds Clock conflicts');
+}

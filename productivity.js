@@ -113,11 +113,11 @@ const FYProductivity=(()=>{
    const blocked=(r.conflict||aliasConflict)?'Invalid or overlapping source entry':(r.company==='G-Tech'||(r.company==='No Schedule'&&!(get('entry',id)&&k!=='unallocated')))?'Separate company / no schedule':occupied.has(p+'|'+r.day)?'Live clock exists on this day':(!get('person',norm(r.person))&&[...livePeople].filter(([_,n])=>norm(n)===norm(r.person)).length>1)?'Ambiguous employee identity':'';
    const row={...r,id,p,key:k,blocked};allocations.push(row);person(p,r.person);
    if(blocked){held.push(row);continue}
-   if(!orders[k]&&k!=='indirect'){row.key='unallocated'}
+   if(!orders[k]&&![...liveJobs.values()].some(x=>x.active&&x.zoho_number===k)&&k!=='indirect'){row.key='unallocated'}
    add(r,row.key,p,'historical');
   }
   for(const j of jobCosting(live,{from:start,to:asOf},labour,{tech:id=>name('tech:'+id),sub:id=>name('sub:'+id)})){
-   const mapped=get('site',norm(j.job));const resolved=mapped&&valid(mapped)?mapped:resolve(j.job,refs(j.job),refs(j.job,'AP'),j.job_id);const k=orders[resolved]||resolved==='indirect'?resolved:'unallocated';
+   const mapped=get('site',norm(j.job));const resolved=mapped&&valid(mapped)?mapped:resolve(j.job,refs(j.job),refs(j.job,'AP'),j.job_id);const k=orders[resolved]||[...liveJobs.values()].some(x=>x.active&&x.zoho_number===resolved)||resolved==='indirect'?resolved:'unallocated';
    for(const s of j.segs)add({day:s.day,person:s.name,reg:s.reg,ot:s.ot,double:0,site:j.job},k,s.pid,'live');
   }
   return {jobs:[...jobs.values()],people:[...people.values()],allocations,held,materialReview,invoiceReview,livePeople,liveJobs,rate,source:src};
@@ -434,5 +434,6 @@ if(typeof document!=='undefined')(()=>{
   if(!p||!d||r===''||o===''||t===''||+r<0||+o<1||+t<1){toast('Enter a person, effective date and valid rates');return}
   b.disabled=true;try{await save('rate',p,{effective:d,rate:+r,ot:+o,double_ot:+t})}catch(err){toast(err.message,5000)}finally{b.disabled=false}
  };
+ document.addEventListener('ledgerChanged',()=>{packet=null});
  document.addEventListener('click',ev=>{const b=ev.target.closest('#tabs button');if(b?.dataset.tab==='productivity'||b?.dataset.tab==='settings')load()});
 })();
