@@ -83,14 +83,25 @@ with sync_playwright() as pw:
  page.wait_for_selector('#fy-detail-body :text("test.xlsx")',timeout=5000)
  assert '$2,950.00' in page.inner_text('#fy-detail')
  assert '3.00' in page.inner_text('#fy-detail')
+ summary='#fy-detail .fy-cost-total'
+ assert '$485.16 under (16.4%)' in page.inner_text(summary)
+ page.fill('#fy-adjust input[name=other]','500')
+ page.click('#fy-adjust button')
+ page.wait_for_selector(summary+' strong:text("$14.84 over (0.5%)")',timeout=5000)
  page.fill('#fy-adjust input[name=other]','25')
  page.click('#fy-adjust button')
  page.wait_for_selector('#fy-detail-body :text("$2,489.84")',timeout=5000)
+ assert '$460.16 under (15.6%)' in page.inner_text(summary)
  page.keyboard.press('Escape')
  page.fill('#fy-search','')
  page.fill('#fy-min','5000')
  page.fill('#fy-max','50000')
  assert page.locator('[data-open]').count()==2
+ totals=page.inner_text('#fy-content .fy-cost-total')
+ assert '1 of 2 jobs compared' in totals and '$460.16 under' in totals
+ page.fill('#fy-max','5100')
+ assert 'No comparable jobs' in page.inner_text('#fy-content .fy-cost-total')
+ page.fill('#fy-max','50000')
  assert page.locator('[data-open]').first.get_attribute('data-open')=='SG-11137'
  page.click('[data-sort=value]')
  assert page.locator('[data-open]').first.get_attribute('data-open')=='SG-12'

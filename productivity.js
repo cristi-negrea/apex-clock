@@ -123,6 +123,21 @@ if(typeof document!=='undefined')(()=>{
  function label(k){const j=model.jobs.find(x=>x.key===k);return j?k+' · '+j.name:k}
  let sortKey='value',direction=-1,visible=[];
  const columns={key:'Sales order',name:'Customer & work',value:'SO value',revenue:'FY invoiced',hours:'Worked h',budget:'Budget h',material:'Materials',labour:'Labour',total:'Total cost',profit:'FY profit'};
+ // Add the amounts shown in the comparison, rounding each category once.
+ const sumMoney=(...items)=>items.reduce((n,v)=>n+valueCents(v),0)/100;
+ function costSummary(list,group=false){
+  const pairs=group?list.filter(x=>x.estimated!=null&&x.total!=null):list;
+  const sum=k=>pairs.length&&pairs.every(x=>x[k]!=null)?pairs.reduce((n,x)=>n+valueCents(x[k]),0)/100:null;
+  const estimate=sum('estimated'),actual=sum('total');
+  const delta=estimate==null||actual==null?null:(valueCents(actual)-valueCents(estimate))/100;
+  const pct=estimate>0&&delta!=null?' ('+(Math.abs(delta)*100/estimate).toFixed(1)+'%)':'';
+  const result=delta==null?(group?'No comparable jobs':estimate==null?'Cost sheet needed':'Costs incomplete'):
+   delta===0?'On budget':cash(Math.abs(delta))+(delta<0?' under':' over')+pct;
+  const count=group?'<small>'+pairs.length+' of '+list.length+' jobs compared · '+(list.length-pairs.length)+' excluded without both totals</small>':'';
+  return '<section class="fy-cost-total" aria-label="Cost comparison total"><div><strong>'+(group?'Filtered total':'Total cost')+'</strong>'+count+'</div>'+
+   '<div><small>Cost sheet</small><strong>'+cash(estimate)+'</strong></div><div><small>Actual so far</small><strong>'+cash(actual)+'</strong></div>'+
+   '<div><small>Against budget</small><strong style="color:'+(delta<0?'#137452':delta>0?'#ad4527':'inherit')+'">'+result+'</strong></div></section>';
+ }
  function metrics(j){
   const b=packet.budgets?.[j.key]||{}, sheet=b.sheet||j.liveJob?.estimate;
   const est=sheet?.sheets?.some(s=>s.used)?estimateTotals(sheet.sheets):null;
@@ -130,10 +145,11 @@ if(typeof document!=='undefined')(()=>{
   const override=inputs.materials??calc.materials, material=override!=null?+override:j.matIssues?null:j.material;
   const labour=h(j)&&!j.missing?j.cost:null;
   const other=+(inputs.other??calc.other??0),consumables=+(inputs.consumables??0);
-  const total=material==null||labour==null?null:material+labour+other+consumables;
+  const estimated=est?sumMoney(est.landed,est.labour,est.bucking):null;
+  const total=material==null||labour==null?null:sumMoney(material,labour,other,consumables);
   const manual=b.overrides||{},value=manual.value?.amount??j.value,revenue=manual.revenue?.amount??j.revenue;
-  const profit=total!=null&&revenue!=null?revenue-total:null;
-  return {j,key:j.key,name:j.name,value,revenue,manual,hours:h(j),budget:est?.labour_hrs,material,labour,total,profit,est,sheet,inputs,override,other,consumables,progress:inputs.progress??calc.pct};
+  const profit=total!=null&&revenue!=null?(valueCents(revenue)-valueCents(total))/100:null;
+  return {j,key:j.key,name:j.name,value,revenue,manual,hours:h(j),budget:est?.labour_hrs,material,labour,total,estimated,profit,est,sheet,inputs,override,other,consumables,progress:inputs.progress??calc.pct};
  }
  function jobList(){
   const q=norm($('fy-search').value), low=$('fy-min').value, high=$('fy-max').value, filter=$('fy-filter').value;
@@ -164,7 +180,7 @@ if(typeof document!=='undefined')(()=>{
     if(k==='material'&&x.material==null&&j.matIssues)cell='<small class="fy-warn">Review</small>';
     return '<td class="'+(k==='hours'&&x.budget!=null&&x.hours>x.budget||k==='profit'&&x.profit<0?'fy-warn':'')+'">'+cell+'</td>';
    }).join('')+'</tr>';
-  }).join('')+'</tbody></table>'+(!visible.length?'<p style="padding:12px">No jobs match these filters.</p>':'');
+  }).join('')+'</tbody></table>'+(!visible.length?'<p style="padding:12px">No jobs match these filters.</p>':costSummary(visible,true));
  }
  function draw(){
   if(!model)return;
@@ -222,16 +238,14 @@ if(typeof document!=='undefined')(()=>{
   const x=metrics(j),est=x.est,box=$('fy-detail-body'),modal=$('fy-detail');
   $('fy-detail-title').textContent=label(k);
   const rows=[],compare=(title,a,b,unit=cash,lower=true)=>{
-   const diff=a==null||b==null?null:b-a;
+   const diff=a==null||b==null?null:unit===cash?(valueCents(b)-valueCents(a))/100:b-a;
    rows.push([title,unit(a),unit(b),diff==null?'—':'<span style="color:'+(!diff?'inherit':(diff>0)===lower?'#ad4527':'#137452')+'">'+(diff>0?'+':'')+unit(diff)+'</span>']);
   };
-  const estCost=est?est.landed+est.labour+est.bucking:null;
   compare('Hours worked',x.budget,x.hours,fmt);
   compare('Labour cost',est?.labour,x.labour);
   compare('Landed materials',est?.landed,x.material);
   compare('Consumables',est?.bucking,x.consumables);
   compare('Other direct costs',null,x.other);
-  compare('<b>Total cost</b>',estCost,x.total);
   compare('Sales order value'+(x.manual.value?' · Manual':''),est?.total,x.value,cash,false);
   compare('Invoiced this FY'+(x.manual.revenue?' · Manual':''),null,x.revenue);
   compare('<b>FY profit on recorded costs</b>',null,x.profit);
@@ -257,7 +271,7 @@ if(typeof document!=='undefined')(()=>{
    '<div class="kpis">'+cards.map(([l,v])=>'<div class="kpi"><small>'+l+'</small><div class="v">'+v+'</div></div>').join('')+'</div>'+
    '<div class="fy-sheet"><b>'+e(x.sheet?.file||'No cost sheet')+'</b> <label class="fy-link">'+(x.sheet?'Replace':'Upload')+' cost sheet (.xlsx)<input id="fy-file" type="file" accept=".xlsx"></label><div id="fy-preview"></div></div>'+
    (est&&x.value!=null&&valueCents(est.total)!==valueCents(x.value)?'<p class="fy-warn">Sales order differs from the cost sheet by '+cash(x.value-est.total)+'.</p>':'')+
-   table(['Job comparison','Cost sheet','Actual so far','Difference'],rows)+
+   table(['Job comparison','Cost sheet','Actual so far','Difference'],rows)+costSummary([x])+
    '<p class="fy-warn">'+[j.missing?fmt(j.missing)+' hours need rates':!x.hours?'No hours allocated':'',x.material==null?'Material cost incomplete':x.override!=null?'Manual material cost used':'',j.matIssues?'Check material items below':''].filter(Boolean).join(' · ')+'</p>'+
    '<form class="bar" id="fy-adjust">'+inputs.map(([id,l,v])=>'<label>'+l+'<input type="number" min="0" step="0.01" '+(id==='progress'?'max="100"':'')+' name="'+id+'" value="'+e(v??'')+'" placeholder="'+(id==='materials'?'Automatic':id==='progress'?'0–100':'0.00')+'"></label>').join('')+'<button class="btn pri">Save costs & progress</button></form>'+
    '<p class="muted">Blank consumables and other costs count as zero. Productivity compares hours allowed for work completed with hours used. FY profit uses invoices less recorded costs. Unallocated time and credits can change it.</p>'+
