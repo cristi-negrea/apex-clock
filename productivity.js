@@ -5,6 +5,22 @@ const FYProductivity=(()=>{
  const refs=(s,p='SG')=>[...new Set([...String(s??'').matchAll(new RegExp('(?:^|[^A-Z0-9])'+p+'\\s*-\\s*(\\d+)','gi'))].map(m=>p+'-'+m[1]))];
  const hours=r=>+r.reg + +r.ot + +(r.double||0);
  const inFY=d=>d>=start&&d<=end;
+ function stockFor(j,liveJobs){
+  const job=j.liveJob,items=job?.stock_items;
+  if(!job?.active||job.zoho_number!==j.key||!Array.isArray(items)||!items.length)return null;
+  const ids=new Set(),value=Number(job.stock_value);
+  let cents=0,verified=Number.isFinite(value)&&value>0;
+  for(const i of items){
+   const codes=refs([i.sku,i.name].join(' '));
+   if(!i.id||ids.has(i.id)||codes.length!==1||codes[0]!==j.key||
+      !['valuation','landed'].includes(i.src)||!(+i.qty>0)||!(+i.value>0))verified=false;
+   ids.add(i.id);
+   cents+=Math.round(+i.value*100);
+  }
+  if(cents!==Math.round(value*100)||[...liveJobs.values()].some(other=>other!==job&&other.active&&
+    (other.zoho_number===j.key||other.stock_items?.some(i=>ids.has(i.id)))))verified=false;
+  return {items,value,verified};
+ }
  function model(packet,live,labour,asOf=end){
   const src=packet.source||{}, orders=src.orders||{}, invoices=src.invoices||{}, mats=src.materials||{}, hist=src.hours||{}, projects=src.projects||{};
   const map=new Map((packet.mappings||[]).map(m=>[m.kind+'|'+m.source_key,m.target]));
@@ -120,6 +136,7 @@ const FYProductivity=(()=>{
    const mapped=get('site',norm(j.job));const resolved=mapped&&valid(mapped)?mapped:resolve(j.job,refs(j.job),refs(j.job,'AP'),j.job_id);const k=orders[resolved]||[...liveJobs.values()].some(x=>x.active&&x.zoho_number===resolved)||resolved==='indirect'?resolved:'unallocated';
    for(const s of j.segs)add({day:s.day,person:s.name,reg:s.reg,ot:s.ot,double:0,site:j.job},k,s.pid,'live');
   }
+  for(const j of jobs.values())j.stock=stockFor(j,liveJobs);
   return {jobs:[...jobs.values()],people:[...people.values()],allocations,held,materialReview,invoiceReview,livePeople,liveJobs,rate,source:src};
  }
  return {model,norm,hours,start,end,refs};
@@ -172,16 +189,19 @@ if(typeof document!=='undefined')(()=>{
   const b=packet.budgets?.[j.key]||{}, sheet=b.sheet||j.liveJob?.estimate;
   const est=sheet?.sheets?.some(s=>s.used)?estimateTotals(sheet.sheets):null;
   const inputs=b.inputs||{}, calc=j.liveJob?.calc||{};
-  const override=inputs.materials??calc.materials, material=override!=null?+override:j.matIssues?null:j.material;
+  const override=inputs.materials??(calc.materials===''?null:calc.materials);
+  // Stock is a temporary project cost. Never add it to invoiced materials or recognise it as FY expense.
+  const usesStock=override==null&&!j.matIssues&&j.material==null&&!!j.stock?.verified;
+  const material=override!=null?+override:j.matIssues?null:usesStock?j.stock.value:j.material;
   const labour=h(j)&&!j.missing?j.cost:null;
   const other=+(inputs.other??calc.other??0),consumables=+(inputs.consumables??0);
   const estimated=est?sumMoney(est.landed,est.labour,est.bucking,est.extras):null;
   const total=material==null||labour==null?null:sumMoney(material,labour,other,consumables);
   const manual=b.overrides||{},value=manual.value?.amount??j.value,revenue=manual.revenue?.amount??j.revenue;
   const fyLabour=j.historical+j.live>0&&j.missing-j.priorMissing<1e-7?j.cost-j.priorCost:null;
-  const fyTotal=material==null||fyLabour==null?null:sumMoney(material,fyLabour,other,consumables);
+  const fyTotal=usesStock||material==null||fyLabour==null?null:sumMoney(material,fyLabour,other,consumables);
   const profit=fyTotal!=null&&revenue!=null?(valueCents(revenue)-valueCents(fyTotal))/100:null;
-  return {j,fyLabour,fyTotal,key:j.key,day:/^\d{4}-\d{2}-\d{2}$/.test(j.order.day)?j.order.day:null,name:j.name,value,revenue,manual,hours:h(j),budget:est?.labour_hrs,material,labour,total,estimated,profit,est,sheet,inputs,override,other,consumables,progress:inputs.progress??calc.pct};
+  return {j,usesStock,fyLabour,fyTotal,key:j.key,day:/^\d{4}-\d{2}-\d{2}$/.test(j.order.day)?j.order.day:null,name:j.name,value,revenue,manual,hours:h(j),budget:est?.labour_hrs,material,labour,total,estimated,profit,est,sheet,inputs,override,other,consumables,progress:inputs.progress??calc.pct};
  }
  // The list shows jobs with a cost sheet, plus jobs added by hand, minus jobs removed by hand.
  const hasSheet=j=>!!(packet.budgets?.[j.key]?.sheet||j.liveJob?.estimate)?.sheets?.some(s=>s.used);
@@ -235,7 +255,8 @@ if(typeof document!=='undefined')(()=>{
     if(k==='hours')cell=fmt(x.hours)+(j.prior?'<br><small>'+fmt(j.prior)+' before FY</small>':'');
     if(k==='budget')cell=x.est?fmt(x.budget):'<span class="fy-link">Add sheet</span>';
     if(k==='labour'&&j.missing)cell='<small class="fy-warn">Rate required</small>';
-    if(k==='material'&&x.material==null&&j.matIssues)cell='<small class="fy-warn">Review</small>';
+    if(k==='material'&&x.usesStock)cell+='<small>Zoho stock</small>';
+    if(k==='material'&&x.material==null&&(j.matIssues||j.stock))cell='<small class="fy-warn">Review</small>';
     return '<td class="'+(k==='hours'&&x.budget!=null&&x.hours>x.budget||k==='profit'&&x.profit<0?'fy-warn':'')+'">'+cell+'</td>';
    }).join('')+'<td class="noprint"><button type="button" class="btn sm fy-remove" data-fy-remove="'+e(x.key)+'" title="Remove '+e(x.key)+' from this list">✕</button></td></tr>';
   }).join('')+'</tbody></table>'+(!visible.length?'<p style="padding:12px">'+(model.jobs.some(listed)?'No jobs match these filters.':'No jobs on the list yet. Upload a cost sheet on a job or press <b>+ Add jobs</b>.')+'</p>':costSummary(visible,true));
@@ -305,7 +326,7 @@ if(typeof document!=='undefined')(()=>{
   if(est?.labour!=null&&x.budget)rows[rows.length-1][1]+=' <small class="muted" title="Cost sheet labour ÷ hours">('+cash(est.labour/x.budget)+'/h)</small>';
   if(x.labour!=null&&x.hours)rows[rows.length-1][2]+=' <small class="muted" title="Actual labour ÷ hours worked">('+cash(x.labour/x.hours)+'/h)</small>';
   compare('Labour cost',est?.labour,x.labour);
-  compare('Landed materials',est?.landed,x.material);
+  compare('Landed materials'+(x.usesStock?'<br><small>Zoho stock · provisional</small>':''),est?.landed,x.material);
   compare('Consumables',est?.bucking,x.consumables);
   const extraLines=(x.sheet?.sheets||[]).filter(s=>s.used).flatMap(s=>s.extras||[]);
   const breakdown=extraLines.map(line=>e(line.label)+' · '+cash(line.amount)).join('<br>');
@@ -314,7 +335,7 @@ if(typeof document!=='undefined')(()=>{
   compare('Invoiced this FY'+(x.manual.revenue?' · Manual':''),null,x.revenue);
   if(j.prior){
    compare('FY costs only',null,x.fyTotal);
-   compare('FY invoices less all recorded job costs',null,x.total!=null&&x.revenue!=null?(valueCents(x.revenue)-valueCents(x.total))/100:null);
+   compare('FY invoices less all recorded job costs',null,!x.usesStock&&x.total!=null&&x.revenue!=null?(valueCents(x.revenue)-valueCents(x.total))/100:null);
   }
   // Cost sheet profit = sheet project total less the sheet costs in the Total cost box.
   const estProfit=est?.total!=null&&x.estimated!=null?(valueCents(est.total)-valueCents(x.estimated))/100:null;
@@ -343,6 +364,9 @@ if(typeof document!=='undefined')(()=>{
    (est&&x.value!=null&&valueCents(est.total)!==valueCents(x.value)?'<p class="fy-warn">Sales order differs from the cost sheet by '+cash(x.value-est.total)+'.</p>':'')+
    table(['Job comparison','Cost sheet','Actual so far','Difference'],rows)+costSummary([x])+
    '<p class="fy-warn">'+[j.missing?fmt(j.missing)+' hours need rates':!x.hours?'No hours allocated':'',x.material==null?'Material cost incomplete':x.override!=null?'Manual material cost used':'',j.matIssues?'Check material items below':''].filter(Boolean).join(' · ')+'</p>'+
+   (j.stock?'<details '+(x.usesStock||x.material==null?'open':'')+'><summary>Zoho stock ('+j.stock.items.length+') · '+(x.usesStock?'Included in job cost only':x.material==null?'Review required':'Excluded from total')+'</summary>'+
+    '<p class="muted">'+(x.usesStock?'Stock on hand is provisional. Matched material costs replace it. FY profit waits for recorded costs.':x.material==null?'Check the sales order, valuation and material matches before using this stock.':'Manual or recorded costs take priority. Stock is shown for reference.')+(j.liveJob.stock_at?' Checked '+e(fmtDate(j.liveJob.stock_at))+'.':'')+'</p>'+
+    table(['SKU','Item','Qty','Source','Stock value'],j.stock.items.map(i=>[e(i.sku),e(i.name),fmt(i.qty),e(i.src),cash(i.value)]))+'</details>':'')+
    '<form class="bar" id="fy-adjust">'+inputs.map(([id,l,v])=>'<label>'+l+'<input type="number" min="0" step="0.01" '+(id==='progress'?'max="100"':'')+' name="'+id+'" value="'+e(v??'')+'" placeholder="'+(id==='materials'?'Automatic':id==='progress'?'0–100':'0.00')+'"></label>').join('')+'<button class="btn pri">Save costs & progress</button></form>'+
    '<p class="muted">Blank consumables and other costs count as zero. Check Materials before entering other costs to avoid counting an item twice. Productivity compares hours allowed for work completed with hours used. FY profit uses invoices less recorded costs. Unallocated time and credits can change it.</p>'+
    '<details open><summary>Employee hours · '+(j.prior?fmt(j.prior)+' before FY / ':'')+fmt(j.historical)+' FY imported / '+fmt(j.live)+' live</summary><form id="fy-job-rates">'+
@@ -352,7 +376,7 @@ if(typeof document!=='undefined')(()=>{
    amounts.map(([key,label])=>'<div class="bar"><label>'+label+' (KYD) · imported '+cash(j[key])+'<input type="number" step="0.01" min="0" name="'+key+'" placeholder="Imported" value="'+(x.manual[key]?.amount??'')+'"></label><label style="flex:1">Note for manual '+label.toLowerCase()+'<input style="width:100%" maxlength="500" name="'+key+'Note" value="'+e(x.manual[key]?.note||'')+'" placeholder="Reason or document reference"></label></div>').join('')+
    '<button class="btn pri">Save values</button></form></details>'+
    '<details><summary>Time entries ('+j.rows.length+')</summary>'+table(['Date','Employee','Source','Site','Break min','Regular','OT','Double OT','Hours','Rate'],j.rows.map(r=>[e(r.day),e(r.person),e(r.source==='prior'?'Before FY':r.source),e(r.site)+(r.source==='live'?' '+btn('site',r.site,'Map site'):''),fmt(r.break_min),fmt(r.reg),fmt(r.ot),fmt(r.double),fmt(h(r)),cash(r.rate)]))+'</details>'+
-   '<details><summary>Materials ('+items.length+')</summary>'+table(['SKU','Description','Status','Reported cost'],items.map(v=>[e(v.sku),e(v.name),e(v.status),cash(v.cost)]))+'</details>'+
+   '<details><summary>Profit By Item materials ('+items.length+')</summary>'+table(['SKU','Description','Status','Reported cost'],items.map(v=>[e(v.sku),e(v.name),e(v.status),cash(v.cost)]))+'</details>'+
    '<details><summary>Invoices ('+invoices.length+')</summary>'+table(['Number','Date','Status','Total'],invoices.map(v=>[e(v.number),e(v.day),e(v.status),cash(v.value)]))+'</details><div id="fy-error" role="alert"></div>';
   if(!modal.open)modal.showModal();modal.scrollTop=0;
   async function update(ev){

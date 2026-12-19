@@ -69,3 +69,16 @@ vm.runInContext(fs.readFileSync('daily-import.js','utf8'),ctx);
  assert.equal(parse().issues.length,1);
  console.log('Daily import preserves breaks and OT, skips repeat rows and holds Clock conflicts');
 }
+{
+ const item={id:'item',sku:'SG-11094 1131345',qty:1,value:5000.29,src:'valuation'};
+ const job={id:101,zoho_number:'SG-11094',active:true,stock_items:[item],stock_value:5000.29};
+ const stock=(changes={},others=[])=>fy.model({source:{orders:{'SG-11094':{status:'confirmed'}}},mappings:[],rates:[]},{...live,jobs:[{...job,...changes},...others],tech_time:[]},{},'2026-12-19').jobs[0].stock;
+ assert.equal(stock().value,5000.29);
+ assert.equal(stock().verified,true);
+ assert.equal(stock({active:false}),null);
+ assert.equal(stock({stock_value:5000}).verified,false);
+ for(const patch of [{sku:'SG-110940'},{name:'SG-12345'},{qty:0},{src:'bills'}])assert.equal(stock({stock_items:[{...item,...patch}]}).verified,false);
+ assert.equal(stock({},[{...job,id:102,zoho_number:'SG-5'}]).verified,false);
+ assert.equal(stock({stock_items:[item,{...item,id:'two',value:100,src:'landed'}],stock_value:5100.29}).verified,true);
+ console.log('Stock matches, quantities, totals, ambiguous references and duplicate protection passed');
+}
