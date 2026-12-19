@@ -77,7 +77,9 @@
   .jcout { display:grid; grid-template-columns:repeat(2,1fr); gap:8px; margin:10px 0; }
   .jcout div { background:#f7f9fb; border-radius:10px; padding:10px 12px; } .jcout b { display:block; font-size:18px; } .jcout span { font-size:12px; color:var(--muted); }
   .jcout .pos b { color:var(--green); } .jcout .neg b { color:#c0392b; }
-  .sgcard { padding:0; flex:1; min-width:0; margin:0; }
+  .smain { flex:1; min-width:0; }
+  #planning .bar { margin:0 0 10px; }
+  .sgcard { padding:0; min-width:0; margin:0; }
   .swrap { display:flex; gap:14px; align-items:flex-start; }
   .sfilt { width:210px; flex:none; background:#fff; border:1px solid var(--line); border-radius:12px; overflow:hidden; position:sticky; top:10px; }
   .sfilt .fh { display:flex; justify-content:space-between; align-items:center; padding:10px 12px; background:#f7f9fb; border-bottom:1px solid var(--line); }
@@ -302,7 +304,7 @@ nav button.on{color:var(--navy);background:white}
         <details open><summary>⚙️ Display</summary>
           <label><input type="checkbox" id="f-drafts"> Only drafts (not published)</label></details>
       </aside>
-      <div id="planning" class="noprint"></div><style>#planning summary{cursor:pointer;font-weight:600}#planning details[open]{width:100%;max-height:230px;overflow:auto}#planning button{margin:4px}.mg td.drop{background:#d2edff}</style><div class="card sgcard" id="sched-grid"></div>
+      <div class="smain"><div id="planning" class="noprint"></div><style>#planning summary{cursor:pointer;font-weight:600}#planning details[open]{width:100%;max-height:230px;overflow:auto}#planning button{margin:4px}.mg td.drop{background:#d2edff}</style><div class="card sgcard" id="sched-grid"></div></div>
     </div>
   </section>
 
@@ -1296,6 +1298,7 @@ async function loadSched() {
   document.querySelectorAll('.wkonly').forEach(x => x.classList.toggle('hidden', SPAN === 'month'));
   const M = SPAN === 'month' ? schedMonth() : null, days = M ? M.days : schedWeek();
   try {
+  await loadLabour().catch(() => null);
     const [r,plan] = await Promise.all([rpc('clock_admin_data', { p_code: CODE, p_from: days[0] + 'T00:00:00' + TZ_OFFSET, p_to: addDays(days[days.length - 1], 1) + 'T00:00:00' + TZ_OFFSET }),fetchPlan(days)]);
     if(seq!==scheduleSequence)return;
     planState=plan;
@@ -1355,13 +1358,14 @@ function renderScheduleGrid() {
     return `<th class="${d === today() ? 'today' : ''}"><span class="dn">${t.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' })}</span><span class="dd">${t.getUTCDate()}</span></th>`; }).join('')}</tr>`;
   const cells = (key, ctx, match) => days.map(d => `<td class="${d === today() ? 'today' : ''}" data-cell="${key}:${d}">${shifts.filter(s => caymanDay(s.starts_at) === d && match(s)).map(s => card(s, ctx)).join('')}<span class="plus">+</span></td>`).join('');
   const roles = new Set([...document.querySelectorAll('.f-role:checked')].map(i => i.value)), fu = $('f-user').value;
+  const otw = +(LAB && LAB.ot_week) || 40;
   const personRow = (p, type) => {
     if (!roles.has(type) || (fu && fu !== type + ':' + p.id)) return '';
     const match = s => type === 'tech' ? s.tech_id === p.id : s.sub_ids.includes(p.id);
     const mine = shifts.filter(match), hrs = mine.reduce((a, s) => a + shiftHours(s,type+":"+p.id), 0);
     if (hide && !mine.length) return '';
     if (q && !lc(p.name).includes(q) && !mine.some(s => lc(s.job).includes(q))) return '';
-    return `<tr>${nameCell(p.name, `${hrs.toFixed(1)} / 40 h${hrs > 40 ? ' · overtime' : ''}`, hrs > 40 ? 'over' : '')}${cells(type + ':' + p.id, type, match)}</tr>`;
+    return `<tr>${nameCell(p.name, `${hrs.toFixed(1)} / ${otw} h${hrs > otw ? ' · overtime' : ''}`, hrs > otw ? 'over' : '')}${cells(type + ':' + p.id, type, match)}</tr>`;
   };
   const openRow = `<tr class="open">${nameCell('Open shifts', 'no one assigned yet', '', '○')}${cells('open:0', 'job', isOpenShift)}</tr>`;
   let body;
