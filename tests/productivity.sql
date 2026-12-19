@@ -69,4 +69,16 @@ begin
  assert (select sheet is null and inputs->>'other'='20' and overrides->'revenue'->>'amount'='100' from apexclock.fy_job_budget where job='SG-1');
  assert (select estimate is null from apexclock.jobs where id=901);
 end $$;
+\ir ../supabase/migrations/20261219173100_clock_jobs_list.sql
+do $$
+begin
+ assert public.clock_jobs_list('wrong','SG-1',true) ? 'error';
+ assert public.clock_jobs_list('fixture','SG-999999',true) ? 'error';
+ assert public.clock_jobs_list('fixture','SG-1',true)->>'listed'='true';
+ assert public.clock_fy_productivity('fixture')->'budgets'->'SG-1'->>'jobs_listed'='true';
+ assert public.clock_jobs_list('fixture','SG-1',false)->>'listed'='false';
+ assert (select not jobs_listed and sheet is null and inputs->>'other'='20' and overrides->'revenue'->>'amount'='100'
+   from apexclock.fy_job_budget where job='SG-1');
+ assert not has_table_privilege('anon','apexclock.fy_job_budget','select');
+end $$;
 rollback;
