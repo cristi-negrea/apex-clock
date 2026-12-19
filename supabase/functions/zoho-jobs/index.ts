@@ -35,65 +35,66 @@ async function stockScan(api: string, H: RequestInit, jobs: Job[]): Promise<stri
   // token -> job (SO number first, then the quote / APX numbers in the SO reference)
   const byTok = new Map<string, Job>();
   for (const j of jobs) for (const k of [j.number.toUpperCase(), ...toks(j.ref ?? "")]) if (!byTok.has(k)) byTok.set(k, j);
-  const stocked: { item_id: string; name: string; sku: string; qty: number; stamp: string; job: Job }[] = [];
+  // every inventory item bought for an open job, whether it is still in the warehouse or already delivered to site
+  const matched: { item_id: string; name: string; sku: string; qty: number; stamp: string; job: Job }[] = [];
   for (let page = 1; page <= 60; page++) {
     const d = await zget(`${api}/books/v3/items?organization_id=${ORG}&filter_by=Status.Active&per_page=200&page=${page}`, H);
     for (const it of d.items ?? []) {
-      const qty = Number(it.actual_available_stock ?? 0); // physical stock
-      if (it.item_type !== "inventory" || !(qty > 0)) continue;
+      if (it.item_type !== "inventory") continue;
+      const qty = Number(it.actual_available_stock ?? 0); // physical stock now
       const sku = clean(it.sku), name = clean(it.name);
       const order = [...toks(sku).filter((x) => /^S[GO]-/.test(x)), ...toks(name).filter((x) => x.startsWith("SG-")), ...toks(name + " " + sku).filter((x) => x.startsWith("QX")),
         ...toks(name + " " + sku).filter((x) => x.startsWith("APX")), ...toks(name).filter((x) => x.startsWith("SO-"))];
       const job = order.map((k) => byTok.get(k)).find(Boolean);
-      if (job) stocked.push({ item_id: String(it.item_id), name, sku, qty, stamp: String(it.stock_last_modified_time ?? it.last_modified_time ?? ""), job });
+      if (job) matched.push({ item_id: String(it.item_id), name, sku, qty: qty > 0 ? qty : 0, stamp: String(it.stock_last_modified_time ?? it.last_modified_time ?? ""), job });
     }
     if (!d.page_context?.has_more_page) break;
   }
-  // 1) landed value: Zoho's inventory valuation (asset value of the stock on hand, which includes the
-  //    freight, duty and other landed costs allocated to the items)
-  let report: Map<string, number> | null = null, reportErr: string | null = null;
-  if (stocked.length) { try { report = await valuation(api, H); } catch (e) { reportErr = String((e as Error).message ?? e); } }
-  // 2) fallback: supplier bills plus the landed costs allocated on them (cached until the item's stock changes)
+  // 1) landed cost of everything bought for the job: supplier bills (in KYD) plus the landed costs
+  //    (freight, duty, ...) allocated to those bill lines. Cached per item; re-read when its stock moves and weekly,
+  //    so landed costs added to an old bill still come in.
+  const week = Math.floor(Date.now() / (7 * 864e5));
+  const key = (s: { stamp: string }) => `v2|${s.stamp}|${week}`;
   const cache = new Map<string, { stamp: string; value: number | null; billed_qty: number | null }>();
-  const need = stocked.filter((s) => !report?.has(s.item_id));
-  if (need.length) for (const c of (await rpc("clock_service_item_cache", { p_ids: need.map((s) => s.item_id) })) ?? []) cache.set(c.item_id, c);
+  if (matched.length) for (const c of (await rpc("clock_service_item_cache", { p_ids: matched.map((s) => s.item_id) })) ?? []) cache.set(c.item_id, c);
   const fresh: unknown[] = [], billCache = new Map<string, any>();
   let calls = 0, billsOk = true;
-  for (const s of need) {
-    if (!billsOk) break;
+  for (const s of matched) {
     const c = cache.get(s.item_id);
-    if (c && c.stamp === s.stamp) continue;
-    if (calls > 70) break; // stay well under Zoho's per-minute limit; the rest fill in on the next sync
+    if (c && c.stamp === key(s)) continue;
+    if (!billsOk || calls > 70) continue; // stay well under Zoho's per-minute limit; the rest fill in on the next sync
     let value = 0, billed = 0, bl: any;
     try { bl = await zget(`${api}/books/v3/bills?organization_id=${ORG}&item_id=${s.item_id}&per_page=50`, H); calls++; }
-    catch (_e) { billsOk = false; break; } // no access to bills: show the stock without a value
+    catch (_e) { billsOk = false; continue; } // no access to bills
     for (const b of bl.bills ?? []) {
       let full = billCache.get(b.bill_id);
       if (!full) { full = (await zget(`${api}/books/v3/bills/${b.bill_id}?organization_id=${ORG}`, H)).bill; full._landed = await landed(api, H, full); calls++; billCache.set(b.bill_id, full); await sleep(300); }
       const fx = Number(full.exchange_rate) || 1;
       for (const li of full.line_items ?? []) if (String(li.item_id) === s.item_id) {
-        value += (Number(li.item_total ?? 0) + (full._landed.get(String(li.line_item_id)) ?? 0)) * fx; billed += Number(li.quantity ?? 0);
+        value += Number(li.item_total ?? 0) * fx + (full._landed.get(String(li.line_item_id)) ?? 0); billed += Number(li.quantity ?? 0);
       }
     }
-    cache.set(s.item_id, { stamp: s.stamp, value: Math.round(value * 100) / 100, billed_qty: billed });
-    fresh.push({ item_id: s.item_id, stamp: s.stamp, value: Math.round(value * 100) / 100, billed_qty: billed });
+    const row = { item_id: s.item_id, stamp: key(s), value: Math.round(value * 100) / 100, billed_qty: billed };
+    cache.set(s.item_id, row); fresh.push(row);
     await sleep(300);
   }
   if (fresh.length) await rpc("clock_service_item_cache_set", { p_rows: fresh });
-  for (const s of stocked) {
+  // 2) fallback for stock still on hand that has no bill value yet: Zoho's inventory valuation (landed asset value)
+  let report: Map<string, number> | null = null;
+  const need = matched.filter((s) => s.qty > 0 && !(cache.get(s.item_id)?.billed_qty));
+  if (need.length) { try { report = await valuation(api, H); } catch (_e) { report = null; } }
+  for (const s of matched) {
+    const c = cache.get(s.item_id);
     let v: number | null = null, src = "landed";
-    if (report?.has(s.item_id)) v = report.get(s.item_id)!;
-    else {
-      const c = cache.get(s.item_id), billedQty = c?.billed_qty ?? 0;
-      v = c?.value == null ? null : billedQty > s.qty ? c.value * s.qty / billedQty : c.value;
-      src = "bills";
-    }
-    const st = (s.job.stock ??= { value: 0, items: [] as unknown[] }) as { value: number; items: unknown[] };
+    if (c?.billed_qty) v = Number(c.value);
+    else if (report?.has(s.item_id)) { v = report.get(s.item_id)!; src = "valuation"; }
+    else if (s.qty <= 0) continue; // delivered/used item with no bill: nothing to count
+    const st = (s.job.stock ??= { value: 0, items: [] as unknown[], in_stock: false }) as { value: number; items: unknown[]; in_stock: boolean };
     st.items.push({ id: s.item_id, name: s.name, sku: s.sku, qty: s.qty, value: v == null ? null : Math.round(v * 100) / 100, src });
     st.value = Math.round((st.value + (v ?? 0)) * 100) / 100;
+    if (s.qty > 0) st.in_stock = true;
   }
-  if (!stocked.length || report) return null;
-  return billsOk ? `bills_only${reportErr ? ":" + reportErr : ""}` : "no_value_access";
+  return billsOk ? null : "no_value_access";
 }
 
 // Inventory valuation report -> item_id => asset value (KYD). Reads the report whatever its row layout.
@@ -118,13 +119,21 @@ async function valuation(api: string, H: RequestInit) {
   return map;
 }
 
-// landed costs allocated to a bill's lines: line_item_id => amount (bill currency)
+// landed costs allocated to a bill's lines: line_item_id => amount (KYD)
 async function landed(api: string, H: RequestInit, bill: any) {
   const m = new Map<string, number>();
-  const add = (lc: any) => { for (const a of lc?.cost_allocations ?? []) m.set(String(a.bill_item_id), (m.get(String(a.bill_item_id)) ?? 0) + Number(a.allocated_amount ?? 0)); };
-  for (const lc of bill.landed_costs ?? bill.landedcosts ?? []) {
-    if (lc.cost_allocations) { add(lc); continue; }
-    if (!lc.landed_cost_id) continue;
+  const put = (id: unknown, amt: unknown) => { if (id == null || amt == null || isNaN(Number(amt))) return; m.set(String(id), (m.get(String(id)) ?? 0) + Number(amt)); };
+  const lineOf = (x: any) => x.bill_item_id ?? x.line_item_id ?? x.bill_line_item_id;
+  const amtOf = (x: any) => x.bcy_allocated_amount ?? x.allocated_amount ?? x.amount;
+  const add = (lc: any) => {
+    const allocs = lc?.cost_allocations ?? lc?.allocations;
+    if (Array.isArray(allocs)) { for (const a of allocs) put(lineOf(a), amtOf(a)); return true; }
+    if (lc && lineOf(lc) != null) { put(lineOf(lc), amtOf(lc)); return true; }
+    return false;
+  };
+  for (const lc of [...(bill.allocated_landed_costs ?? []), ...(bill.landed_costs ?? bill.landedcosts ?? [])]) {
+    if (add(lc)) continue;
+    if (!lc?.landed_cost_id) continue;
     try { add((await zget(`${api}/books/v3/bills/${bill.bill_id}/landedcosts/${lc.landed_cost_id}?organization_id=${ORG}`, H)).landed_cost); await sleep(300); } catch (_e) { /* keep the supplier cost */ }
   }
   return m;
@@ -186,9 +195,13 @@ Deno.serve(async (req) => {
       try { r.valuation = (await valuation(api, H)).get(String(body.item_id)) ?? null; } catch (e) { r.valuation_error = String((e as Error).message ?? e); }
       try {
         const bl = await zget(`${api}/books/v3/bills?organization_id=${ORG}&item_id=${body.item_id}&per_page=5`, H);
-        const b = bl.bills?.[0] && (await zget(`${api}/books/v3/bills/${bl.bills[0].bill_id}?organization_id=${ORG}`, H)).bill;
-        r.bill = b ? { number: b.bill_number, fx: b.exchange_rate, keys: Object.keys(b), landed: Object.fromEntries(await landed(api, H, b)),
-          lines: (b.line_items ?? []).map((l: any) => ({ id: l.line_item_id, item_id: l.item_id, total: l.item_total, qty: l.quantity })) } : null;
+        const bills: unknown[] = [];
+        for (const x of bl.bills ?? []) {
+          const b = (await zget(`${api}/books/v3/bills/${x.bill_id}?organization_id=${ORG}`, H)).bill;
+          bills.push({ number: b.bill_number, fx: b.exchange_rate, allocated_landed_costs: b.allocated_landed_costs, landed: Object.fromEntries(await landed(api, H, b)),
+            lines: (b.line_items ?? []).filter((l: any) => String(l.item_id) === String(body.item_id)).map((l: any) => ({ id: l.line_item_id, total: l.item_total, qty: l.quantity, keys: Object.keys(l) })) });
+        }
+        r.bills = bills;
       } catch (e) { r.bill_error = String((e as Error).message ?? e); }
       return out(r);
     }

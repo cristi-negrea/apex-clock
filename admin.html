@@ -687,13 +687,13 @@ function renderNow() {
       ${notes ? `<div class="wn">📝 ${esc(notes)}</div>` : ''}<table>${rows.join('')}</table></div>`;
   });
   // jobs with physical stock in Zoho: ready to be scheduled
-  const nowMs2 = Date.now(), ready = D.jobs.filter(j => j.stock_items && j.stock_items.length).map(j => {
+  const nowMs2 = Date.now(), ready = D.jobs.filter(j => (j.stock_items || []).some(i => +i.qty > 0)).map(j => {
     const next = (D.shifts || []).filter(s => s.job_id === j.id && new Date(s.ends_at) > nowMs2).sort((a, b) => new Date(a.starts_at) - new Date(b.starts_at))[0];
     return { j, next, e: estOf(j), worked: ALLJ && ALLJ.get(j.id) ? ALLJ.get(j.id).hours : 0 };
   }).sort((a, b) => (!!a.next - !!b.next) || a.j.name.localeCompare(b.j.name));
   $('now-ready').innerHTML = ready.length ? `<table class="ready"><tr><th>Job</th><th class="num">Stock value</th><th>Items</th><th>Cost sheet hours</th><th>Next shift</th><th></th></tr>${ready.map(r => `<tr>
       <td class="wrap"><b data-jobopen="${r.j.id}" title="Open this job in Job hours">${esc(r.j.name)}</b>${r.j.zoho_name && r.j.zoho_name !== r.j.name ? `<br><small class="muted">${esc(r.j.zoho_name)}</small>` : ''}</td>
-      <td class="num">${r.j.stock_value != null ? money0(+r.j.stock_value) : '—'}</td><td class="wrap"><small>${esc(r.j.stock_items.map(i => i.name).join(', '))}</small></td>
+      <td class="num">${r.j.stock_value != null ? money0(+r.j.stock_value) : '—'}</td><td class="wrap"><small>${esc(r.j.stock_items.filter(i => +i.qty > 0).map(i => i.name).join(', '))}</small></td>
       <td>${r.e && r.e.labour_hrs ? `${bar(r.worked, r.e.labour_hrs)} <small class="muted">${hrs(r.worked)} / ${hrs(r.e.labour_hrs)} h</small>` : '<small class="muted">no cost sheet</small>'}</td>
       <td>${r.next ? `${fmtDate(r.next.starts_at)} ${shortTime(r.next.starts_at)}` : '<span class="st late">Not scheduled</span>'}</td>
       <td class="noprint"><button class="btn sm" data-schedjob="${r.j.id}">+ Schedule</button></td></tr>`).join('')}</table>`
@@ -1028,7 +1028,7 @@ $('jobs-q').oninput = renderJobs; $('jobs-hidden').onchange = renderJobs;
 $('btn-zoho-sync').onclick = async () => {
   const b = $('btn-zoho-sync'); b.disabled = true; b.textContent = 'Getting jobs…';
   try { const r = await fn('zoho-jobs', { code: CODE, action: 'sync' });
-    toast(`${r.open} open sales orders: ${r.added} new, ${r.updated} updated, ${r.hidden} closed and switched off` + (r.stock_error === 'zoho_scope' ? '. Stock check needs Zoho reconnected with the new scope (Settings → Zoho).' : r.stock_error ? '. Stock check failed: ' + r.stock_error : `. ${r.in_stock} job(s) have materials in stock (ticked automatically).` + (r.value_note ? ' Landed value not readable from Zoho, so values show supplier bills only (*). Reconnect Zoho with the reports scope.' : '')), 9000);
+    toast(`${r.open} open sales orders: ${r.added} new, ${r.updated} updated, ${r.hidden} closed and switched off` + (r.stock_error === 'zoho_scope' ? '. Stock check needs Zoho reconnected with the new scope (Settings → Zoho).' : r.stock_error ? '. Stock check failed: ' + r.stock_error : `. ${r.with_materials ?? r.in_stock} job(s) have materials in Zoho, ${r.in_stock} still in stock (ticked automatically).` + (r.value_note ? ' Supplier bills not readable from Zoho, so values show stock on hand only (*). Reconnect Zoho with the bills scope.' : '')), 9000);
     await refresh(); }
   catch (e) { toast(e.message); }
   b.disabled = false; b.textContent = 'Get jobs from Zoho';
@@ -1143,7 +1143,7 @@ function renderJobList() {
       ${list.map(j => { const rec = jobRec(j), e = estOf(rec), all = rec ? ALLJ.get(rec.id) : null, v = jobValue(rec), m = matActual(rec);
         const tc = all ? actualLabour(all, jobRate(rec)) + (m || 0) + (e ? e.bucking : 0) + (+((rec.calc || {}).other) || 0) : null;
         return `<tr class="${j.unallocated ? 'un' : 'click'}" data-jh="${JH.jobs.indexOf(j)}">
-        <td class="wrap"><b>${esc(j.job)}</b> ${rec && rec.stock_items && rec.stock_items.length ? '<span class="tag stock" title="Materials in stock in Zoho">📦 in stock</span>' : ''}${e ? '<span class="tag est" title="Cost sheet uploaded">📄 cost sheet</span>' : ''}${j.wiw > 0 ? `<span class="tag wiw" title="${hrs(j.wiw)} h in this period come from When I Work timesheets">🕘 ${j.wiw >= j.hours - 1e-6 ? 'When I Work' : hrs(j.wiw) + ' h When I Work'}</span>` : ''}${soFlag(rec)}${rec && rec.zoho_name && rec.zoho_name !== rec.name ? `<br><small class="muted">${esc(rec.zoho_name)}</small>` : ''}${j.unallocated ? '<br><small class="muted">time that could not be put on a job</small>' : ''}</td>
+        <td class="wrap"><b>${esc(j.job)}</b> ${rec && (rec.stock_items || []).some(i => +i.qty > 0) ? '<span class="tag stock" title="Materials in stock in Zoho">📦 in stock</span>' : ''}${e ? '<span class="tag est" title="Cost sheet uploaded">📄 cost sheet</span>' : ''}${j.wiw > 0 ? `<span class="tag wiw" title="${hrs(j.wiw)} h in this period come from When I Work timesheets">🕘 ${j.wiw >= j.hours - 1e-6 ? 'When I Work' : hrs(j.wiw) + ' h When I Work'}</span>` : ''}${soFlag(rec)}${rec && rec.zoho_name && rec.zoho_name !== rec.name ? `<br><small class="muted">${esc(rec.zoho_name)}</small>` : ''}${j.unallocated ? '<br><small class="muted">time that could not be put on a job</small>' : ''}</td>
         <td>${[...j.people.values()].filter(p => p.role === 'Tech').length} tech · ${[...j.people.values()].filter(p => p.role === 'Sub').length} sub<br><small class="muted">${j.days.size} day${j.days.size > 1 ? 's' : ''}</small></td>
         <td class="num"><b>${hrs(j.hours)}</b></td><td class="num ${j.ot > 0 ? 'otc' : ''}">${hrs(j.ot)}</td><td class="num">${money0(cost(j))}</td>
         <td>${e && e.labour_hrs ? `${bar(all ? all.hours : 0, e.labour_hrs)}<br><small class="muted">${hrs(all ? all.hours : 0)} of ${hrs(e.labour_hrs)} h</small>` : '<small class="muted">no cost sheet</small>'}</td>
@@ -1176,7 +1176,7 @@ function openJobDetail(j, allTime) {
       <div class="rates noprint" style="margin-top:10px">
         <label>Job value ($)<input type="number" step="0.01" min="0" id="jc-value" value="${calc.value ?? ''}" placeholder="${rec.zoho_total != null ? 'Zoho SO ' + money0(+rec.zoho_total) : ''}"></label>
         <label>Rate for anyone with no cost/h ($)<input type="number" step="0.01" min="0" id="jc-rate" value="${calc.rate ?? ''}" placeholder="${jobRate({ ...rec, calc: {} }) || ''}"></label>
-        <label>Actual materials ($)<input type="number" step="0.01" min="0" id="jc-mat" value="${calc.materials ?? ''}" placeholder="${rec.stock_value != null ? 'Zoho stock ' + money0(+rec.stock_value) : 'not in stock'}"></label>
+        <label>Actual materials ($)<input type="number" step="0.01" min="0" id="jc-mat" value="${calc.materials ?? ''}" placeholder="${rec.stock_value != null ? 'Zoho materials ' + money0(+rec.stock_value) : 'none in Zoho yet'}"></label>
         <label>Other costs ($)<input type="number" step="0.01" min="0" id="jc-other" value="${calc.other ?? ''}"></label>
         <label>Work complete (%)<input type="number" step="5" min="0" max="100" id="jc-pct" value="${calc.pct ?? ''}" placeholder="e.g. 60"></label>
       </div>
@@ -1188,8 +1188,8 @@ function openJobDetail(j, allTime) {
     <div class="jgrid">
       <div class="card"><h2>Who worked on it</h2><table><tr><th>Name</th><th>Role</th><th>Days</th><th class="num">Regular</th><th class="num">OT</th><th class="num">Total</th><th class="num">Cost/h</th><th class="num">Cost</th></tr>
         ${people.map(p => { const r = personRate(p.pid); return `<tr><td>${esc(p.name)}</td><td>${p.role === 'Sub' ? 'Sub-contractor' : 'Tech'}</td><td>${p.days.size}</td><td class="num">${hrs(p.reg)}</td><td class="num ${p.ot > 0 ? 'otc' : ''}">${hrs(p.ot)}</td><td class="num"><b>${hrs(p.hours)}</b></td><td class="num">${r != null ? money(r) : '<span class="muted" title="No cost per hour set in Staff &amp; Jobs Setup">not set</span>'}</td><td class="num">${r != null ? money(p.reg * r + p.ot * r * 1.5) : '—'}</td></tr>`; }).join('')}</table></div>
-      <div class="card"><h2>Materials in stock (Zoho)</h2>${stock.length ? `<table><tr><th>Item</th><th>SKU</th><th class="num">Qty</th><th class="num">Value</th></tr>${stock.map(s => `<tr><td class="wrap">${esc(s.name)}</td><td>${esc(s.sku)}</td><td class="num">${s.qty}</td><td class="num">${s.value != null ? money(s.value) + (s.src === 'bills' ? ' <span class="muted" title="Supplier bills only: Zoho valuation not available">*</span>' : '') : '—'}</td></tr>`).join('')}</table>
-        <p class="muted" style="font-size:12px">Physical stock whose name or SKU has this job's sales order or quote number. Value = Zoho landed cost in KYD (supplier cost plus the freight, duty and other costs added to it). Checked ${rec.stock_at ? fmtDate(rec.stock_at) + ' ' + fmtTime(rec.stock_at) : '—'}.</p>` : '<p class="muted">No physical stock found in Zoho for this job.</p>'}</div>
+      <div class="card"><h2>Materials (Zoho)</h2>${stock.length ? `<table><tr><th>Item</th><th>SKU</th><th class="num">In stock</th><th class="num">Landed cost</th></tr>${stock.map(s => `<tr><td class="wrap">${esc(s.name)}</td><td>${esc(s.sku)}</td><td class="num">${+s.qty > 0 ? s.qty : '<span class="muted">delivered</span>'}</td><td class="num">${s.value != null ? money(s.value) + (s.src === 'valuation' || s.src === 'bills' ? ' <span class="muted" title="No supplier bill found: value of the stock on hand in Zoho">*</span>' : '') : '—'}</td></tr>`).join('')}</table>
+        <p class="muted" style="font-size:12px">Zoho items whose name or SKU has this job's sales order or quote number, still in the warehouse or already delivered. Landed cost in KYD = supplier bills plus the freight, duty and other landed costs allocated to them in Zoho. Checked ${rec.stock_at ? fmtDate(rec.stock_at) + ' ' + fmtTime(rec.stock_at) : '—'}.</p>` : '<p class="muted">No materials found in Zoho for this job.</p>'}</div>
     </div>
     <div class="card"><h2>By day</h2><table><tr><th>Date</th><th class="num">Tech h</th><th class="num">Sub h</th><th class="num">Overtime</th><th class="num">Total</th><th>Crew</th></tr>
       ${days.map(d => `<tr><td>${fmtDate(d.day + 'T17:00:00Z')}</td><td class="num">${hrs(d.tech)}</td><td class="num">${hrs(d.sub)}</td><td class="num ${d.ot > 0 ? 'otc' : ''}">${hrs(d.ot)}</td><td class="num"><b>${hrs(d.tech + d.sub)}</b></td><td class="wrap">${esc([...d.people].join(', '))}</td></tr>`).join('')}</table></div>`;
@@ -1218,7 +1218,7 @@ function openJobDetail(j, allTime) {
       <table class="cmp"><tr><th></th><th class="num">Estimate</th><th class="num">Actual so far</th><th class="num">Difference</th></tr>
         ${row('Labour hours', e ? e.labour_hrs : null, all.hours, false, true, `${hrs(all.reg)} h regular + ${hrs(all.ot)} h overtime`)}
         ${row('Labour cost', estLab, actLab, true, true, `each person's cost per hour, overtime 1.5×${noRate ? `; ${hrs(noRate)} h by people with no cost set, at ${money(rate)}/h` : ''}`)}
-        ${row('Materials (landed cost)', e ? e.landed : null, mat, true, true, mat == null ? 'not in stock in Zoho yet' : (g('jc-mat') != null ? 'entered by hand' : 'value of the job\'s stock in Zoho'))}
+        ${row('Materials (landed cost)', e ? e.landed : null, mat, true, true, mat == null ? 'no materials for this job in Zoho yet' : (g('jc-mat') != null ? 'entered by hand' : 'Zoho bills plus allocated landed costs'))}
         ${row('Bucking, screws, consumables', e ? e.bucking : null, e ? e.bucking : null, true)}
         ${(other || e?.extras) ? row('Other costs', e?.extras || null, other, true) : ''}
         ${row('Total cost', estCost, actCost, true)}
