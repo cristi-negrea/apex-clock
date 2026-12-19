@@ -387,13 +387,14 @@ async function readXlsx(buf) {
   const rels = {}; for (const m of (f['xl/_rels/workbook.xml.rels'] || '').matchAll(/<Relationship\b[^>]*>/g)) { const id = /Id="([^"]+)"/.exec(m[0]), t = /Target="([^"]+)"/.exec(m[0]); if (id && t) rels[id[1]] = t[1].replace(/^\/?(xl\/)?/, 'xl/'); }
   const sheets = [];
   for (const m of (f['xl/workbook.xml'] || '').matchAll(/<sheet\b[^>]*>/g)) {
-    const name = xmlText((/name="([^"]+)"/.exec(m[0]) || [])[1] || ''), rid = (/r:id="([^"]+)"/.exec(m[0]) || [])[1], xml = f[rels[rid]] || '', cells = {};
+    const name = xmlText((/name="([^"]+)"/.exec(m[0]) || [])[1] || ''), rid = (/r:id="([^"]+)"/.exec(m[0]) || [])[1], xml = f[rels[rid]] || '', cells = {}, stale = [];
     for (const c of xml.matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
       const ref = (/r="([A-Z]+\d+)"/.exec(c[1]) || [])[1], t = (/t="([^"]+)"/.exec(c[1]) || [])[1], body = c[2] || '';
       if (!ref) continue; const v = /<v>([\s\S]*?)<\/v>/.exec(body);
+      if (!v && /<f\b/.test(body)) stale.push(ref); // formula saved without a calculated result
       if (t === 's') cells[ref] = v ? shared[+v[1]] : ''; else if (t === 'inlineStr') cells[ref] = xmlText(body); else if (t === 'str' || t === 'e') cells[ref] = v ? xmlText(v[1]) : ''; else if (v) cells[ref] = t === 'b' ? v[1] === '1' : Number(v[1]);
     }
-    sheets.push({ name, cells });
+    sheets.push({ name, cells, stale });
   }
   return sheets;
 }
@@ -423,6 +424,17 @@ function parseCostSheet(sheets, fileName = '') {
   out.forEach(e => { e.used = e.supplier > 0 && (named ? e.inName : !e.def); delete e.def; delete e.inName; });
   return out;
 }
+// True when a cost-sheet tab's key figures cannot be trusted: a key formula has no saved result,
+// or Landed, Labour or Project Total has no number. A blank Bucking cell is a real zero.
+function costSheetStale(sheet) {
+  const C = sheet.cells, stale = new Set(sheet.stale || []);
+  return Object.entries(C).some(([ref, v]) => {
+    const m = /^A(\d+)$/.exec(ref), label = String(v).trim();
+    if (!m || !/^(landed|project total|labou?r$|bucking)/i.test(label)) return false;
+    const needs = ['B' + m[1]].concat(/^labou?r$/i.test(label) ? ['D' + m[1]] : []);
+    return needs.some(c => stale.has(c) || (!/^bucking/i.test(label) && !Number.isFinite(C[c])));
+  });
+}
 function estimateTotals(sheets) {
   const u = sheets.filter(s => s.used), sum = k => u.reduce((a, s) => a + (s[k] || 0), 0);
   const t = { supplier: sum('supplier'), landed: sum('landed'), mat_sell: sum('mat_sell'), labour: sum('labour'), labour_hrs: sum('labour_hrs'), bucking: sum('bucking'), extras: sum('extras_total'), total: sum('total') };
@@ -430,4 +442,4 @@ function estimateTotals(sheets) {
   return t;
 }
 
-if (typeof module !== 'undefined') module.exports = { importedSegs, addImportedHours, readXlsx, parseCostSheet, estimateTotals, mondayOf, jobCosting, jobLabourCost, buildShifts, techSummary, readCSV, toCSV, caymanMs, guessColumns, wiwBlocks, matchJobs, norm, techEntries, appBlocks, periodRange, hoursReport };
+if (typeof module !== 'undefined') module.exports = { importedSegs, addImportedHours, readXlsx, parseCostSheet, costSheetStale, estimateTotals, mondayOf, jobCosting, jobLabourCost, buildShifts, techSummary, readCSV, toCSV, caymanMs, guessColumns, wiwBlocks, matchJobs, norm, techEntries, appBlocks, periodRange, hoursReport };

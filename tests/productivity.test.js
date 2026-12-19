@@ -48,3 +48,9 @@ assert.equal(carry.priorCost,154);
 assert.equal(carry.rows[0].break_min,60);
 assert.equal(priorModel.people.find(x=>x.key==='tech:1').reg,8);
 assert.equal(priorModel.allocations.length,1);
+{const {costSheetStale:stale}=require('../report.js'),base={A1:'Landed KYD',B1:5,A2:'Bucking/screws etc',A3:'Labour',B3:1,D3:2,A4:'PROJECT TOTAL',B4:9};
+assert.equal(stale({cells:base}),false);
+assert.equal(stale({cells:{...base,B1:undefined},stale:['B1']}),true);
+assert.equal(stale({cells:{...base,D3:undefined}}),true);
+assert.equal(stale({cells:base,stale:['B2']}),true);
+console.log('Cost sheet tabs with a blank Bucking cell stay selectable; unsaved formulas are still flagged');}

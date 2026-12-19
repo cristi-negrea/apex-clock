@@ -389,9 +389,7 @@ if(typeof document!=='undefined')(()=>{
     const raw=await readXlsx(await f.arrayBuffer()),sheets=parseCostSheet(raw,f.name);
     if(!sheets.length)throw Error('Choose an Apex workbook with Landed KYD and Project Total rows.');
     for(const sh of sheets){
-     const cells=raw.find(r=>r.name===sh.name).cells;
-     const missing=Object.entries(cells).some(([ref,v])=>/^A\d+$/.test(ref)&&/^(landed|project total|labou?r$|bucking)/i.test(String(v).trim())&&(!Number.isFinite(cells['B'+ref.slice(1)])||(/^labou?r$/i.test(String(v).trim())&&!Number.isFinite(cells['D'+ref.slice(1)]))));
-     if(missing){sh.invalid=true;sh.used=false}
+     if(costSheetStale(raw.find(r=>r.name===sh.name))){sh.invalid=true;sh.used=false}
     }
     preview.innerHTML=sheets.map((s,i)=>'<label><input type="checkbox" value="'+i+'" '+(s.used?'checked':'')+(s.invalid?' disabled':'')+'> '+e(s.name)+' · '+fmt(s.labour_hrs)+' h · '+cash(s.landed)+' landed · '+(s.extras||[]).map(v=>e(v.label)+' '+cash(v.amount)+' · ').join('')+cash(s.total)+(s.invalid?' · Recalculate and save in Excel':'')+'</label>').join('')+'<button class="btn pri" type="button">Save selected sheets</button>';
     preview.querySelector('button').onclick=ev=>{
