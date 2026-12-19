@@ -48,3 +48,11 @@ assert.equal(carry.priorCost,154);
 assert.equal(carry.rows[0].break_min,60);
 assert.equal(priorModel.people.find(x=>x.key==='tech:1').reg,8);
 assert.equal(priorModel.allocations.length,1);
+// Zoho materials from the live sync count when the sold-items cost report does not have them yet (no double count).
+{
+ const p={source:{orders:{'SG-9':{status:'confirmed',name:'Stock job',value:100}},materials:{sold:{codes:['SG-9'],cost:50,status:'matched',product:'sold'}},hours:{}}};
+ const l={techs:[],subs:[],tech_time:[],open_tech_time:[],punches:[],jobs:[{id:9,name:'Stock job',zoho_number:'SG-9',stock_items:[{id:'sold',qty:0,value:49},{id:'new',qty:1,value:6414.23}]}]};
+ const jm=fy.model(p,l,{},'2026-12-19').jobs.find(x=>x.key==='SG-9');
+ assert.equal(jm.material,6464.23);
+ console.log('Live Zoho stock adds to report materials without double counting passed');
+}

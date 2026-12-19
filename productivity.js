@@ -74,6 +74,14 @@ const FYProductivity=(()=>{
     for(const k of v.codes||[])if(jobs.has(k))job(k).matIssues++;
    }
   }
+  // Materials Zoho still holds for the job (live sync, landed cost) that are not in the sold-items cost report yet.
+  for(const lj of liveJobs.values()){
+   const k=lj.zoho_number;if(!k||!valid(k))continue;
+   for(const it of lj.stock_items||[]){
+    if(mats[it.id]||it.value==null||!(+it.value))continue;
+    const j=job(k);j.material=(j.material??0)+Number(it.value);(j.stockItems??=[]).push(it);
+   }
+  }
   // Every tagged zero invoice item needs a verified cost. No duplicate total or implicit zero.
   const pendingMat=new Set();
   for(const v of Object.values(invoices))for(const l of v.lines||[])if(l.price===0&&l.product&&l.codes?.length===1&&valid(l.codes[0])&&mats[l.product]?.status!=='matched'){
@@ -321,7 +329,7 @@ if(typeof document!=='undefined')(()=>{
   compare('FY margin',null,x.profit!=null&&x.revenue?x.profit/x.revenue:null,pctFmt,false);
   const inputs=[['materials','Landed materials',x.override],['consumables','Consumables',x.inputs.consumables],['other','Other costs',x.inputs.other??j.liveJob?.calc?.other],['progress','Work complete (%)',x.progress]];
   const cards=[['Hours worked',fmt(x.hours)],['Hours remaining',x.est?fmt(x.budget-x.hours):'—'],['Labour budget used',x.budget?pctFmt(x.hours/x.budget):'—'],['Productivity',x.budget&&x.hours&&x.progress!=null?pctFmt(x.budget*x.progress/100/x.hours):'—']];
-  const items=Object.values(model.source.materials||{}).filter(v=>v.codes.includes(k));
+  const items=[...Object.values(model.source.materials||{}).filter(v=>v.codes.includes(k)),...(j.stockItems||[]).map(v=>({sku:v.sku,name:v.name,status:+v.qty>0?'in stock (Zoho)':'delivered, not invoiced yet (Zoho)',cost:v.value}))];
   const invoices=Object.values(model.source.invoices||{}).filter(v=>v.codes.includes(k));
   const amounts=[['value','Sales order'],['revenue','FY invoiced']];
   const rateRows=[...j.people].map(([p,v])=>{
