@@ -1292,6 +1292,7 @@ function openJobDetail(j, allTime) {
     $('jd-sheets').querySelectorAll('[data-sh]').forEach(c => c.onchange = () => { PENDING_EST.sheets[+c.dataset.sh].used = c.checked; cmp(); });
     $('jd-sh-cancel').onclick = () => { PENDING_EST = null; renderSheets(); cmp(); };
     $('jd-sh-save').onclick = async () => {
+      if (!PENDING_EST.sheets.some(s => s.used)) { toast('Select at least one cost sheet'); return; }
       try { await rpc('clock_admin_save_job_estimate', { p_code: CODE, p_id: rec.id, p_estimate: PENDING_EST }); } catch (e) { toast(e.message); return; }
       rec.estimate = PENDING_EST; document.dispatchEvent(new Event('ledgerChanged')); renderJobs(); toast('Cost sheet saved'); openJobDetail(j, allTime);
     };
@@ -1305,8 +1306,8 @@ function openJobDetail(j, allTime) {
     ev.target.value = '';
   };
   if ($('jd-est-edit')) $('jd-est-edit').onclick = ev => { ev.preventDefault(); PENDING_EST = JSON.parse(JSON.stringify(est)); renderSheets(); };
-  if ($('jd-est-del')) $('jd-est-del').onclick = async () => { if (!confirm('Remove the cost sheet from this job?')) return;
-    try { await rpc('clock_admin_save_job_estimate', { p_code: CODE, p_id: rec.id, p_estimate: null }); } catch (e) { toast(e.message); return; } rec.estimate = null; renderJobs(); openJobDetail(j, allTime); };
+  if ($('jd-est-del')) $('jd-est-del').onclick = async () => { if (!confirm('Remove the cost sheet from this job across Today, Jobs and Productivity?')) return;
+    try { await rpc('clock_admin_save_job_estimate', { p_code: CODE, p_id: rec.id, p_estimate: null }); } catch (e) { toast(e.message); return; } rec.estimate = null; document.dispatchEvent(new Event('ledgerChanged')); renderJobs(); openJobDetail(j, allTime); };
   if ($('jd-est')) { $('jd-est').addEventListener('input', e => { if (e.target.matches('#jc-value, #jc-rate, #jc-mat, #jc-other, #jc-pct')) cmp(); }); cmp(); }
   $('jd-head').onclick = () => $('jd-back').click();
   $('jd-back').onclick = () => { $('jh-detail').classList.add('hidden'); $('jh-list').classList.remove('hidden'); renderJobList(); };
