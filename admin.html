@@ -532,7 +532,7 @@ nav button.on{color:var(--navy);background:white}
 </form></dialog>
 
 <dialog id="fy-dialog"><form class="form" method="dialog"><h3 id="fy-dialog-title"></h3><label>Allocation<select id="fy-map-value"></select></label><div class="row"><button class="btn" value="cancel">Cancel</button><button type="button" class="btn pri" id="fy-map-save">Save</button></div></form></dialog>
-<dialog id="fy-detail" style="width:min(90vw,950px);max-height:90vh;overflow:auto"><form method="dialog"><div class="row"><h3 id="fy-detail-title"></h3><button class="btn">Close</button></div></form><div id="fy-detail-body"></div></dialog>
+<dialog id="fy-detail" style="width:min(90vw,950px);max-height:90vh;overflow:auto"><form method="dialog"><div class="row" style="flex-wrap:wrap;gap:8px"><h3 id="fy-detail-title" style="flex:1"></h3><button type="button" class="btn sm" id="fy-report-xlsx" title="Download this job's productivity report as an Excel workbook">Export Excel</button><button type="button" class="btn sm" id="fy-report-pdf" title="Download this job's productivity report as a PDF">Export PDF</button><button class="btn">Close</button></div></form><div id="fy-detail-body"></div></dialog>
 <div class="toast" id="toast"></div>
 
 <script src="common.js"></script>
@@ -1682,5 +1682,5 @@ $('btn-mail-test').onclick = async () => {
   b.disabled = false; b.textContent = "Send this week's email now";
 };
 </script>
-<script src="attendance.js"></script><script src="office.js"></script><script src="workbook.js"></script><script src="budget.js"></script><script src="performance.js"></script><script src="planner.js"></script><script src="inbox.js"></script><script src="productivity.js"></script><script>if(CODE)login(CODE);</script></body>
+<script src="attendance.js"></script><script src="office.js"></script><script src="workbook.js"></script><script src="jobreport.js"></script><script src="budget.js"></script><script src="performance.js"></script><script src="planner.js"></script><script src="inbox.js"></script><script src="productivity.js"></script><script>if(CODE)login(CODE);</script></body>
 </html>
