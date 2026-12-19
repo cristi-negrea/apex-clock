@@ -165,7 +165,8 @@ with sync_playwright() as pw:
  assert order_ids()==['SG-11137']
  page.click('[data-open="SG-11137"] td:nth-child(2)')
  assert '9.00 h before 1 Apr 2026' in page.inner_text('#fy-detail')
- assert '$5,182.16' in page.inner_text('#fy-detail')
+ # Saved $25 direct cost survives refresh. FY profit excludes prior labour.
+ assert "$5,157.16" in page.inner_text("#fy-detail")
  page.keyboard.press('Escape')
  page.click('[data-fy-mode=allocation]')
  page.fill('#fy-search','')
