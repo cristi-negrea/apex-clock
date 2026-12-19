@@ -82,3 +82,18 @@ vm.runInContext(fs.readFileSync('daily-import.js','utf8'),ctx);
  assert.equal(stock({stock_items:[item,{...item,id:'two',value:100,src:'landed'}],stock_value:5100.29}).verified,true);
  console.log('Stock matches, quantities, totals, ambiguous references and duplicate protection passed');
 }
+
+{
+ const {parseCostSheet}=require('../report.js');
+ const cells={A16:'Final Material Cost',B16:8000,A22:'Landed KYD',B22:9500,A27:'Labour',B27:1800,A28:'Flights & Hotel',B28:1000,A29:'Total Install',B29:2800,A31:'PROJECT TOTAL',B31:17500};
+ const parse=(changes={},stale=[])=>parseCostSheet([{name:'Sheet1',cells:{...cells,...changes},stale}])[0];
+ const estimate=parse();
+ assert.equal(estimate.used,true);
+ assert.equal(estimate.labour_hrs,40);
+ assert.equal(estimate.extras_total,1000);
+ assert.equal(estimate.total,17500);
+ assert.equal(parse({D27:36}).labour_hrs,36);
+ assert.equal(parse({},['D27']).used,false);
+ assert.equal(parse({B28:undefined},['B28']).used,false);
+ assert.equal(parse({B22:undefined},['B22']).used,false);
+}

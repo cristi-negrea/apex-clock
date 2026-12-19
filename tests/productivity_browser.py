@@ -228,6 +228,26 @@ with sync_playwright() as pw:
  page.wait_for_selector('#wiw-review:has-text("1 entries added")',timeout=5000)
  page.set_input_files('#wiw-import',upload)
  page.wait_for_selector('#wiw-review:has-text("1 duplicates")',timeout=5000)
+ wb=openpyxl.Workbook()
+ for row in [['Final material cost',8000],['Landed KYD',9500],['Labour',1800],['Flights & Hotel',1000],['Total Install',2800],['Project total',17500]]:wb.active.append(row)
+ out=io.BytesIO();wb.save(out)
+ sheet=dict(upload,name='budget.xlsx',buffer=out.getvalue())
+ page.click('[data-active-row]')
+ page.set_input_files('#jd-file',sheet)
+ page.fill('#jd-sheets [data-budget-rate]','50',timeout=5000)
+ assert page.inner_text('#jd-sheets [data-budget-hours]')=='36.00'
+ page.click('#jd-back')
+ page.click('[data-tab=productivity]')
+ page.click('[data-open="SG-11137"] td:nth-child(2)',timeout=5000)
+ page.set_input_files('#fy-file',sheet)
+ page.wait_for_selector('#fy-preview [data-budget-rate]',timeout=5000)
+ assert '40.00 h' in page.inner_text('#fy-preview')
+ assert 'Flights & Hotel' in page.inner_text('#fy-preview')
+ page.fill('#fy-preview [data-budget-rate]','50')
+ page.click('#fy-preview button')
+ page.wait_for_selector('#fy-detail-body :text("budget.xlsx")',timeout=5000)
+ saved=packet['budgets']['SG-11137']['sheet']['sheets'][0]
+ assert saved['labour_hrs']==36 and saved['total']==17500 and saved['extras_total']==1000
  assert not errors,errors
  print('Productivity browser: reconciliation, effective rate recalculation and manual allocation passed')
  browser.close()
