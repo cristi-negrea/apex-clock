@@ -50,4 +50,23 @@ begin
  assert public.clock_import_wiw('fixture',rows_in)->>'skipped'='1';
  assert public.clock_import_wiw('fixture',jsonb_set(rows_in,'{0,reg}','18')) ? 'error';
 end $$;
+alter table apexclock.jobs add column active boolean default true, add column description text,
+ add column zoho_id text, add column zoho_name text, add column zoho_total numeric,
+ add column calc jsonb, add column stock_value numeric, add column stock_items jsonb,
+ add column stock_at timestamptz, add column estimate jsonb;
+\ir ../supabase/migrations/202612190006_clock_shared_cost_sheet.sql
+do $$ declare s jsonb:='{"file":"new.xlsx","sheets":[{"used":false,"labour_hrs":9},{"used":true,"labour_hrs":28}]}';
+begin
+ insert into apexclock.jobs(id,name,zoho_number,estimate) values(901,'Shared','SG-1','{"file":"legacy"}'),(902,'Local',null,null);
+ assert (select j->'estimate'->'sheets'->0->>'used' from json_array_elements(apexclock.jobs_json(true)) j where j->>'id'='901')='true';
+ assert public.clock_admin_save_job_estimate('wrong',901,s)::jsonb ? 'error';
+ assert public.clock_admin_save_job_estimate('fixture',901,s)::jsonb ? 'ok';
+ assert public.clock_fy_productivity('fixture')->'budgets'->'SG-1'->'sheet'=s;
+ assert (select j->'estimate' from jsonb_array_elements(apexclock.jobs_json(true)::jsonb) j where j->>'id'='901')=s;
+ assert public.clock_admin_save_job_estimate('fixture',902,s)::jsonb ? 'ok';
+ assert (select estimate from apexclock.jobs where id=902)=s;
+ assert public.clock_admin_save_job_estimate('fixture',901,null)::jsonb ? 'ok';
+ assert (select sheet is null and inputs->>'other'='20' and overrides->'revenue'->>'amount'='100' from apexclock.fy_job_budget where job='SG-1');
+ assert (select estimate is null from apexclock.jobs where id=901);
+end $$;
 rollback;

@@ -14,7 +14,9 @@ def handle(route):
  url=route.request.url
  if url.startswith('http://127.0.0.1:'):return route.continue_()
  resp={}
- if url.endswith(('clock_office_sheet','clock_admin_data')):resp=data
+ if url.endswith(('clock_office_sheet','clock_admin_data')):
+  resp=copy.deepcopy(data)
+  resp['jobs'][0]['estimate']=packet.get('budgets',{}).get('SG-11137',{}).get('sheet')
  if url.endswith('clock_admin_labour'):resp={'ot_day':8,'ot_week':40}
  if url.endswith('clock_fy_productivity'):resp=packet
  if url.endswith('clock_fy_budget'):
@@ -204,8 +206,15 @@ with sync_playwright() as pw:
  page.click('#fy-refresh')
  page.wait_for_selector('[data-open="SG-11137"]:has-text("$2,369.84")',timeout=5000)
  assert 'Zoho stock' not in page.inner_text('[data-open="SG-11137"]')
+ page.click('[data-tab=now]')
+ page.wait_for_selector('#now-ready [data-jobopen="2"]',timeout=5000)
+ assert 'no cost sheet' not in page.inner_text('#now-ready')
  page.click('[data-tab=match]')
  page.wait_for_selector('[data-active-row]')
+ assert '12.00' in page.inner_text('[data-active-row]')
+ page.click('[data-active-row]')
+ page.wait_for_selector('#jd-est:has-text("test.xlsx")',timeout=5000)
+ page.click('#jd-back')
  from datetime import datetime
  wb=openpyxl.Workbook()
  wb.active.title='Apex Group'
