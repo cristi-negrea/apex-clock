@@ -17,3 +17,10 @@ self.addEventListener('fetch',event=>{
   }catch(e){return (await cache.match(u.pathname))||Response.error()}
  })());
 });
+self.addEventListener('notificationclick',event=>{
+ event.notification.close();
+ event.waitUntil((async()=>{
+  const existing=(await clients.matchAll({type:'window'})).find(w=>new URL(w.url).pathname==='/');
+  return existing?existing.focus():clients.openWindow('/');
+ })());
+});

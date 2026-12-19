@@ -237,3 +237,51 @@ with sync_playwright() as p:
  assert 'Warehouse' in page.inner_text('#staffAlerts')
  assert not errors
  print('Office resolution cleared pending badge without a second submission')
+ # A lost response must retry the exact original operation, never create a second punch.
+ page.unroute('**/*',online)
+ attempts=[]
+ def lost(route):
+  if route.request.url.endswith('clock_submit_event') and route.request.method=='POST':
+   args=route.request.post_data_json
+   attempts.append(args)
+   if len(attempts)==1:return route.abort('failed')
+   return route.fulfill(json=dict(at=args['p_at'],job='Warehouse'),headers={'Access-Control-Allow-Origin':'*'})
+  handle(route)
+ page.route('**/*',lost)
+ page.click('#v-clock [data-job="3"]')
+ page.click('#btn-start')
+ page.wait_for_selector('#s-done')
+ assert 'Pending sync' in page.inner_text('#s-done')
+ assert len(attempts)==1
+ who='sub'
+ page.reload()
+ page.wait_for_selector('#me-name')
+ assert 'Jamie' in page.inner_text('#me-name')
+ assert len(attempts)==1 and page.inner_text('#mobileStatus')==''
+ who='tech'
+ page.reload()
+ page.wait_for_selector('#me-name')
+ assert len(attempts)==2 and attempts[0]['p_operation']==attempts[1]['p_operation']
+ assert attempts[0]['p_at']==attempts[1]['p_at'] and attempts[1]['p_delayed']
+ assert page.evaluate("!Object.keys(localStorage).some(k=>k.startsWith('apex.op.'))")
+ assert not page.locator('#deviceAlerts').is_checked()
+ assert not errors
+ print('Lost response, original timestamp, device opt-in and shared-device isolation passed')
+ page.unroute('**/*',lost)
+ page.route('**/*',handle)
+ data['events'].insert(0,dict(id=90,role='tech',person=1,workday=day,action='request',stamp=hour(10),detail='Offline switch · Crew #2 stays'))
+ page.set_viewport_size({'width':1360,'height':850})
+ page.goto('http://127.0.0.1:8034/admin.html')
+ page.wait_for_selector('[data-review="tech:1"]')
+ page.click('#t-now summary:has-text("In-app alerts")')
+ assert page.input_value('#budgetAlert')=='0' and not page.is_checked('#officeRequests')
+ page.check('#officeRequests')
+ page.select_option('#budgetAlert',value='75')
+ page.wait_for_selector('#officeAlerts:has-text("Warehouse")')
+ assert 'open requests' in page.inner_text('#officeAlerts')
+ page.locator('[data-review="tech:1"]').first.click()
+ page.wait_for_selector('[data-decision="resolve"]')
+ assert 'Crew #2 stays' in page.inner_text('#sheet-body')
+ assert page.locator('[data-decision=approve]').is_disabled()
+ assert not errors
+ print('Budget, office request settings, review details and approval hold passed')

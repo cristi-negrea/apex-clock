@@ -134,7 +134,10 @@
 
   <!-- Signed in -->
   <section id="s-app" class="hidden">
-    <div style="overflow-wrap:anywhere;color:#874206" id="mobileStatus" role="status" ></div><div id="staffAlerts" role="status"></div><details class="muted"><summary>App & alerts</summary><button class="link" id="addApp">Install Apex Clock</button><div id="deviceNote"></div>In-app alerts on this device<br><label><input type="checkbox" data-alert="schedule"> Schedule</label> <label><input type="checkbox" data-alert="attendance"> Attendance</label> <label><input type="checkbox" data-alert="correction"> Corrections</label></details>
+    <div style="overflow-wrap:anywhere;color:#874206" id="mobileStatus" role="status" ></div><div id="staffAlerts" role="status"></div><details class="muted" id="appPrefs"><summary>App & alerts</summary>
+    <style>#appPrefs{padding:10px 0}#appPrefs label{display:block;padding:7px 0}#appPrefs input[type=checkbox]{width:18px;height:18px;vertical-align:middle}#mobileStatus:not(:empty),#staffAlerts:not(:empty){border-radius:10px;background:#fff3d4;padding:10px;margin-bottom:8px}#staffAlerts:not(:empty){background:#e2f2ff}</style>
+    <button class="link" onclick="loadMe()">Refresh</button> · <button class="link" id="addApp">Install Apex Clock</button><div id="deviceNote"></div>In-app alerts on this device<br><label><input type="checkbox" data-alert="schedule"> Schedule</label> <label><input type="checkbox" data-alert="attendance"> Attendance</label> <label><input type="checkbox" data-alert="correction"> Corrections</label>
+    <label><input type="checkbox" id="deviceAlerts"> Also notify on this device while the app is open</label></details>
     <div class="who"><h1 id="me-name"></h1><button class="link" data-act="signout">Sign out</button></div>
 
     <!-- CLOCK tab -->
@@ -255,7 +258,10 @@ async function boot() {
   await signInStart();
 }
 async function signInStart() {
-  try { START = await rpc('clock_start'); } catch (e) { $('loading').textContent = e.message; return; }
+  try { START = await rpc('clock_start'); } catch (e) {
+    $('loading').textContent=e.message+' ';
+    const b=document.createElement('button');b.textContent='Retry';b.onclick=boot;$('loading').append(b);return;
+  }
   $('hero-day').textContent = new Date().toLocaleDateString('en-US', { timeZone: 'America/Cayman', weekday: 'long', month: 'long', day: 'numeric' });
   show('s-role');
 }

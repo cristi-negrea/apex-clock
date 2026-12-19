@@ -2,6 +2,9 @@
 // Each unsent action has its own durable key, never a copy of the login token.
 const clockMobile=(()=>{
  let install,owner,session,cacheOnly=false,busy=false;
+ // Serialize a reconnect and a punch across tabs. Server receipts are the final deduplication check.
+ const exclusive=fn=>navigator.locks?navigator.locks.request('apex-punch',fn):fn();
+ const pendingKey='apex.snapshot';
  const prefix=id=>'apex.op.'+id+'.';
  const list=id=>Object.keys(localStorage).filter(k=>k.startsWith(prefix(id))).map(k=>JSON.parse(localStorage[k])).sort((a,b)=>a.at.localeCompare(b.at));
  const save=o=>localStorage.setItem(prefix(o.owner)+o.id,JSON.stringify(o));
@@ -11,7 +14,11 @@ const clockMobile=(()=>{
   const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t));
   return [...new Uint8Array(hash)].join('.');
  }
- function clear(){localStorage.removeItem('apex.snapshot');owner=null;session=null}
+ function clear(){
+  localStorage.removeItem(pendingKey);owner=null;session=null;lastSummary=null;
+  $('mobileStatus').replaceChildren();$('staffAlerts').replaceChildren();$('deviceNote').replaceChildren();
+  $('deviceAlerts').checked=false;
+ }
  function notice(m){
   const el=$('mobileStatus'),pending=list(owner),waiting=pending.filter(o=>!o.sent);
   const items=[];
@@ -37,12 +44,24 @@ const clockMobile=(()=>{
   if(session!==tok()||owner!==o.owner)throw Error('Sign in again before syncing.');
   const result=await rpc('clock_submit_event',{p_token:session,p_operation:o.id,p_at:o.at,p_payload:o.data,p_delayed:delayed});
   if(!result?.at)throw Error('No receipt. Pending sync.');
-  if(result.pending){o.sent=true;o.issue='';save(o)}else remove(o);
+  if(result.pending){
+   o.sent=true;o.issue='';save(o);
+  }else{
+   // If connectivity drops before the next sheet refresh, preserve the confirmed clock state.
+   try{
+    const snap=JSON.parse(localStorage.getItem(pendingKey)||'null');
+    if(snap&&session===tok()&&identity(snap.data)===o.owner&&snap.hash===await fingerprint(session)){
+     snap.last={...o,at:result.at};
+     if(session===tok())localStorage.setItem(pendingKey,JSON.stringify(snap));
+    }
+   }catch{toastMobile('Refresh online to update the cached clock.')}
+   remove(o);
+  }
   return result;
  }
  async function read(t){
   const hash=await fingerprint(t);
-  let m;
+  let m,last;
   try{
    m=await rpc('clock_mobile_sheet',{p_token:t});
    if(!m?.kind)throw Error('No staff data.');
@@ -51,7 +70,11 @@ const clockMobile=(()=>{
    if(e.code==='signed_out'){clear();throw e}
    const snap=JSON.parse(localStorage.getItem('apex.snapshot')||'null');
    if(!e.retryable||snap?.hash!==hash||Date.now()-snap.saved>7*864e5)throw e;
-   m=snap.data;m.saved=snap.saved;cacheOnly=true;
+   m=snap.data;m.saved=snap.saved;last=snap.last;cacheOnly=true;
+   if(caymanDay(snap.saved)!==todayYmd()&&m.jobs){
+    const todayJobs=new Set(m.shifts.filter(x=>caymanDay(x.starts_at)===todayYmd()).map(x=>x.job_id));
+    for(const job of m.jobs)job.today=todayJobs.has(job.id);
+   }
   }
   if(!t||t!==tok())throw Error('Session changed.');
   owner=identity(m);session=t;
@@ -65,25 +88,44 @@ const clockMobile=(()=>{
     try{await transmit(o,true);changed=true}
     catch(e){if(e.code==='signed_out')throw e;o.issue=e.message;save(o);break}
    }
-   if(changed)m=await rpc('clock_mobile_sheet',{p_token:t});
+   if(changed){
+    try{m=await rpc('clock_mobile_sheet',{p_token:t})}
+    catch(e){
+     if(!e.retryable)throw e;
+     cacheOnly=true;m.saved=Date.now();
+     last=JSON.parse(localStorage.getItem(pendingKey)||'null')?.last;
+    }
+   }
    if(t!==tok()||owner!==identity(m))throw Error('Session changed.');
-   try{localStorage.setItem('apex.snapshot',JSON.stringify({hash,saved:Date.now(),data:m}))}
+   if(!cacheOnly)try{localStorage.setItem('apex.snapshot',JSON.stringify({hash,saved:Date.now(),data:m}))}
    catch{localStorage.removeItem('apex.snapshot');toastMobile('Storage full. Offline schedule unavailable.')}
   }
   notice(m);
-  if(list(owner).length)m.confirmed=structuredClone(m);
-  for(const o of list(owner))overlay(m,o);
+  const pending=list(owner);
+  if(last||pending.length)m.confirmed=structuredClone(m);
+  if(last&&last.owner===owner)overlay(m,last);
+  let start=0;
+  for(let i=0;i<pending.length;i++){
+   const o=pending[i];
+   if(o.sent&&caymanDay(o.at)<todayYmd()&&['end','out'].includes(o.data.action))start=i+1;
+  }
+  for(const o of pending.slice(start))overlay(m,o);
   alerts(m);
   return m;
  }
  async function submit(args){
-  if(busy||session!==tok()||identity(ME)!==owner)throw Error('Refresh your shift before punching.');
+  if(busy||loadingSheet)throw Error('Saving or refreshing. Please wait.');
+  const at=new Date().toISOString();
   busy=true;
-  try{
-   const data=Object.fromEntries(Object.entries(args).filter(([k])=>k!=='p_token').map(([k,v])=>[k.slice(2),v]));
+  try{return await exclusive(()=>record(args,at))}
+  finally{busy=false}
+ }
+ async function record(args,at){
+  if(!ME||session!==tok()||identity(ME)!==owner)throw Error('Refresh your shift before punching.');
+  const data=Object.fromEntries(Object.entries(args).filter(([k])=>k!=='p_token').map(([k,v])=>[k.slice(2),v]));
    const previous=list(owner).at(-1);
    if(previous&&caymanDay(previous.at)===todayYmd()&&previous.data.action===data.action&&previous.data.job===data.job&&previous.data.job_name===data.job_name)throw Error('Already pending. Refresh to see the last action.');
-   const o={owner,id:crypto.randomUUID(),at:new Date().toISOString(),data};
+   const o={owner,id:crypto.randomUUID(),at,data};
    save(o);
    if((!previous||(previous.sent&&caymanDay(previous.at)!==todayYmd()))&&!cacheOnly&&navigator.onLine){
     try{return await transmit(o,false)}
@@ -93,9 +135,9 @@ const clockMobile=(()=>{
     }
    }
    return {at:o.at,pending:true,local:true};
-  }finally{busy=false}
  }
  function toastMobile(msg){$('deviceNote').textContent=msg}
+ let lastSummary;
  function alerts(m){
   const key='apex.notice.'+owner;
   const config=JSON.parse(localStorage.getItem(key)||'{}');
@@ -113,11 +155,33 @@ const clockMobile=(()=>{
    if(!open&&shifts.some(s=>Date.parse(s.starts_at)<=now&&Date.parse(s.ends_at)>now))lines.push('Scheduled now · check your clock-in.');
   }
   if(config.correction&&m.requests?.length)lines.push('Corrections · '+m.requests.filter(r=>!r.resolved).length+' pending, '+m.requests.filter(r=>r.resolved).length+' resolved');
-  $('staffAlerts').textContent=lines.join(' · ');
+  const summary=lines.join(' · ');
+  $('staffAlerts').textContent=summary;
+  const device=$('deviceAlerts'),flag=key+'.device';
+  device.checked=localStorage.getItem(flag)==='yes'&&window.Notification?.permission==='granted';
+  device.onchange=async()=>{
+   if(!device.checked){localStorage.removeItem(flag);return}
+   const id=owner;
+   try{
+    const granted=await window.Notification?.requestPermission();
+    if(id!==owner)return;
+    if(granted!=='granted')throw Error('Device notifications unavailable. In-app alerts remain enabled.');
+    localStorage.setItem(flag,'yes');
+   }catch(e){device.checked=false;toastMobile(e.message)}
+  };
+  if(device.checked&&!cacheOnly&&summary&&summary!==lastSummary&&lastSummary!=null){
+   const id=owner;
+   navigator.serviceWorker?.getRegistration().then(reg=>{
+    if(id===owner&&session===tok()&&device.checked&&reg)return reg.showNotification('Apex Clock',{body:'Check your schedule or timesheet for updates.',tag:'apex-staff'});
+   }).catch(()=>toastMobile('Check device notification permissions.'));
+  }
+  lastSummary=summary;
  }
  function init(){
   if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>toastMobile('Offline installation unavailable.'));
   window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();install=e});
+  if(navigator.standalone||matchMedia('(display-mode: standalone)').matches)$('addApp').hidden=true;
+  window.addEventListener('appinstalled',()=>{$('addApp').hidden=true;toastMobile('Installed')});
   $('addApp').onclick=async()=>{
    if(install){await install.prompt();install=null}
    else toastMobile('On iPhone use Safari → Share → Add to Home Screen. On Android use Chrome → Install app.');
@@ -125,8 +189,27 @@ const clockMobile=(()=>{
   };
   const retry=()=>{if(!busy&&ME&&session===tok()&&!document.hidden&&(cacheOnly||list(owner).some(o=>!o.sent)))loadMe()};
   window.addEventListener('online',retry);
-  setInterval(()=>{if(navigator.onLine)retry()},60000);
+  setInterval(()=>{
+   if(!ME||session!==tok()||document.hidden||busy)return;
+   if(navigator.onLine&&(cacheOnly||list(owner).some(o=>!o.sent)))retry();
+   else alerts(ME);
+  },60000);
+  // Refresh alert data on an idle, visible clock without interrupting selections or drafts.
+  setInterval(async()=>{
+   if(!ME||session!==tok()||!navigator.onLine||busy||loadingSheet||document.hidden||cacheOnly||
+    !$('s-done').classList.contains('hidden')||!document.querySelector('[data-alert]:checked')||list(owner).length)return;
+   const token=session;
+   try{
+    const m=await rpc('clock_mobile_sheet',{p_token:token});
+    if(token!==tok()||busy||loadingSheet||identity(m)!==owner)return;
+    const updated=JSON.stringify(m.shifts)!==JSON.stringify(ME.shifts);
+    ME.requests=m.requests;ME.shifts=m.shifts;
+    if(updated)renderSched();
+    alerts(ME);
+    if(updated)toastMobile('Schedule changed. Refresh before punching.');
+   }catch(e){if(e.code==='signed_out'&&token===tok())signOut()}
+  },300000);
   window.addEventListener('storage',e=>{if(e.key===TOK_KEY)location.reload()});
  }
- return {init,read,submit,clear};
+ return {init,read:t=>exclusive(()=>read(t)),submit,clear};
 })();
