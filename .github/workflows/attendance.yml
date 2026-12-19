@@ -28,6 +28,12 @@ jobs:
       - run: |
           sudo systemctl start postgresql
           sudo -u postgres createdb clock_test
-          sed '/^\\ir /{ r supabase/migrations/202612180004_clock_schedule.sql
-          d
-          }' tests/schedule.sql | sudo -u postgres psql clock_test -v ON_ERROR_STOP=1
+          python - <<'PY' | sudo -u postgres psql clock_test -v ON_ERROR_STOP=1
+          from pathlib import Path
+          for name in ['schedule','mobile']:
+              for line in Path('tests/'+name+'.sql').read_text().splitlines():
+                  if line.startswith(r'\ir '):
+                      print((Path('tests')/line[4:]).read_text())
+                  elif name!='schedule' or line!='rollback;':
+                      print(line)
+          PY

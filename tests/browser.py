@@ -16,12 +16,12 @@ def handle(route):
  if url.startswith('http://127.0.0.1:'):return route.continue_()
  resp={}
  if url.endswith('clock_plan_templates'):resp=[]
- if url.endswith('clock_staff_sheet'):resp=dict(data,**(t if who=='tech' else s),kind=who,entries=[entry],requests=[],crew=[s],tech_names={'1':t['name']})
+ if url.endswith('clock_mobile_sheet'):resp=dict(data,**(t if who=='tech' else s),kind=who,entries=[entry],requests=[],crew=[s],tech_names={'1':t['name']})
  if url.endswith('clock_admin_data') or url.endswith('clock_office_sheet'):resp=data
  if url.endswith('clock_review'):
   args=route.request.post_data_json
   data['events'].insert(0,dict(id=1,role=args['p_kind'],person=args['p_person'],workday=args['p_day'],action=args['p_action'],stamp=hour(9)))
- if url.endswith('clock_staff_event'):resp=dict(at=hour(16),since=hour(7),daily_break=60,name='Alex',job='Warehouse',tech='Alex')
+ if url.endswith(('clock_staff_event','clock_submit_event')):resp=dict(at=hour(16),since=hour(7),daily_break=60,name='Alex',job='Warehouse',tech='Alex')
  route.fulfill(json=resp,headers={'Access-Control-Allow-Origin':'*'})
 with sync_playwright() as p:
  browser=p.chromium.launch(channel='chrome')
@@ -157,6 +157,14 @@ with sync_playwright() as p:
  page.click('[data-act=show-switch]')
  page.uncheck('#moveCrew input')
  assert page.evaluate('switchSelection().p_follow')==[]
+ page.fill('#switch-newjob','Synthetic move')
+ with page.expect_request('**/clock_submit_event') as event:
+  page.click('#btn-switch')
+ payload=event.value.post_data_json['p_payload']
+ assert payload['seen']==[2] and payload['follow']==[] and payload['entry']==10,payload
+ page.wait_for_selector('#s-done')
+ page.reload()
+ page.wait_for_selector('#elapsed')
  page.click('[data-tab=sched]')
  assert 'destination=123%20Demo%20Road' in page.get_attribute('#sched-list a','href')
  with page.expect_request('**/clock_staff_plan') as req:
@@ -170,3 +178,110 @@ with sync_playwright() as p:
  assert page.evaluate('document.documentElement.scrollWidth')<=390
  assert not errors
  print('Scheduling, recurring crew, drag, switch, directions and request checks passed')
+ entry['end_at']=hour(16)
+ who='tech'
+ page.set_viewport_size({'width':390,'height':844})
+ page.goto('http://127.0.0.1:8034/')
+ page.wait_for_selector('#me-name')
+ page.evaluate("navigator.serviceWorker.ready.then(()=>true)")
+ page.wait_for_function("!!navigator.serviceWorker.controller")
+ page.context.set_offline(True)
+ page.unroute('**/*',handle)
+ page.route('https://**/*',lambda route:route.abort())
+ page.reload()
+ page.wait_for_selector('#retryClock')
+ page.click('[data-tab=sched]')
+ assert 'Warehouse' in page.inner_text('#sched-list')
+ page.click('[data-tab=clock]')
+ page.click('#v-clock [data-job="3"]')
+ page.click('#btn-start')
+ page.wait_for_selector('#s-done')
+ assert 'Pending sync' in page.inner_text('#s-done')
+ page.reload()
+ page.wait_for_selector('#elapsed')
+ pending=page.evaluate("JSON.parse(localStorage[Object.keys(localStorage).find(k=>k.startsWith('apex.op.'))])")
+ assert pending['data']['action']=='start'
+ page.click('[data-act=show-switch]')
+ page.fill('#switch-newjob','Second site')
+ page.uncheck('#moveCrew input')
+ page.click('#btn-switch')
+ page.wait_for_selector('#s-done')
+ page.reload()
+ page.wait_for_selector('#elapsed')
+ assert 'Second site' in page.inner_text('#tech-status')
+ assert '2 pending sync' in page.inner_text('#mobileStatus')
+ assert '8h 00m' in page.inner_text('#week-total')
+ assert page.evaluate("caches.keys().then(async names=>(await (await caches.open(names.find(n=>n.startsWith('apex-staff-')))).keys()).map(q=>new URL(q.url).pathname))").count('/planning.js')==1
+ sent=[]
+ def online(route):
+  if route.request.url.endswith('clock_submit_event') and route.request.method=='POST':
+   sent.append(route.request.post_data_json)
+   return route.fulfill(json=dict(pending=True,at=sent[-1]['p_at']),headers={'Access-Control-Allow-Origin':'*'})
+  handle(route)
+ page.route('**/*',online)
+ page.context.set_offline(False)
+ page.wait_for_function("document.querySelector('#mobileStatus').textContent.includes('office review')")
+ assert len(sent)==2 and sent[0]['p_operation']==pending['id'] and sent[0]['p_at']==pending['at'] and sent[0]['p_delayed']
+ assert not errors
+ assert sent[1]['p_payload']['follow']==[] and sent[1]['p_payload']['seen']==[2] and sent[1]['p_delayed']
+ assert sent[1]['p_payload']['entry']==pending['id']
+ assert sent[1]['p_operation']!=sent[0]['p_operation']
+ print('Offline shell, schedule, punch, reload, timestamp and sync passed')
+ data['pending_ids']=[]
+ page.reload()
+ page.wait_for_selector('#me-name')
+ assert page.evaluate("!Object.keys(localStorage).some(k=>k.startsWith('apex.op.'))")
+ assert len(sent)==2
+ page.click('#s-app > details > summary')
+ page.check('[data-alert=schedule]')
+ assert 'Warehouse' in page.inner_text('#staffAlerts')
+ assert not errors
+ print('Office resolution cleared pending badge without a second submission')
+ # A lost response must retry the exact original operation, never create a second punch.
+ page.unroute('**/*',online)
+ attempts=[]
+ def lost(route):
+  if route.request.url.endswith('clock_submit_event') and route.request.method=='POST':
+   args=route.request.post_data_json
+   attempts.append(args)
+   if len(attempts)==1:return route.abort('failed')
+   return route.fulfill(json=dict(at=args['p_at'],job='Warehouse'),headers={'Access-Control-Allow-Origin':'*'})
+  handle(route)
+ page.route('**/*',lost)
+ page.click('#v-clock [data-job="3"]')
+ page.click('#btn-start')
+ page.wait_for_selector('#s-done')
+ assert 'Pending sync' in page.inner_text('#s-done')
+ assert len(attempts)==1
+ who='sub'
+ page.reload()
+ page.wait_for_selector('#me-name')
+ assert 'Jamie' in page.inner_text('#me-name')
+ assert len(attempts)==1 and page.inner_text('#mobileStatus')==''
+ who='tech'
+ page.reload()
+ page.wait_for_selector('#me-name')
+ assert len(attempts)==2 and attempts[0]['p_operation']==attempts[1]['p_operation']
+ assert attempts[0]['p_at']==attempts[1]['p_at'] and attempts[1]['p_delayed']
+ assert page.evaluate("!Object.keys(localStorage).some(k=>k.startsWith('apex.op.'))")
+ assert not page.locator('#deviceAlerts').is_checked()
+ assert not errors
+ print('Lost response, original timestamp, device opt-in and shared-device isolation passed')
+ page.unroute('**/*',lost)
+ page.route('**/*',handle)
+ data['events'].insert(0,dict(id=90,role='tech',person=1,workday=day,action='request',stamp=hour(10),detail='Offline switch · Crew #2 stays'))
+ page.set_viewport_size({'width':1360,'height':850})
+ page.goto('http://127.0.0.1:8034/admin.html')
+ page.wait_for_selector('[data-review="tech:1"]')
+ page.click('#t-now summary:has-text("In-app alerts")')
+ assert page.input_value('#budgetAlert')=='0' and not page.is_checked('#officeRequests')
+ page.check('#officeRequests')
+ page.select_option('#budgetAlert',value='75')
+ page.wait_for_selector('#officeAlerts:has-text("Warehouse")')
+ assert 'open requests' in page.inner_text('#officeAlerts')
+ page.locator('[data-review="tech:1"]').first.click()
+ page.wait_for_selector('[data-decision="resolve"]')
+ assert 'Crew #2 stays' in page.inner_text('#sheet-body')
+ assert page.locator('[data-decision=approve]').is_disabled()
+ assert not errors
+ print('Budget, office request settings, review details and approval hold passed')

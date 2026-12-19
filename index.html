@@ -134,6 +134,10 @@
 
   <!-- Signed in -->
   <section id="s-app" class="hidden">
+    <div style="overflow-wrap:anywhere;color:#874206" id="mobileStatus" role="status" ></div><div id="staffAlerts" role="status"></div><details class="muted" id="appPrefs"><summary>App & alerts</summary>
+    <style>#appPrefs{padding:10px 0}#appPrefs label{display:block;padding:7px 0}#appPrefs input[type=checkbox]{width:18px;height:18px;vertical-align:middle}#mobileStatus:not(:empty),#staffAlerts:not(:empty){border-radius:10px;background:#fff3d4;padding:10px;margin-bottom:8px}#staffAlerts:not(:empty){background:#e2f2ff}</style>
+    <button class="link" onclick="loadMe()">Refresh</button> · <button class="link" id="addApp">Install Apex Clock</button><div id="deviceNote"></div>In-app alerts on this device<br><label><input type="checkbox" data-alert="schedule"> Schedule</label> <label><input type="checkbox" data-alert="attendance"> Attendance</label> <label><input type="checkbox" data-alert="correction"> Corrections</label>
+    <label><input type="checkbox" id="deviceAlerts"> Also notify on this device while the app is open</label></details>
     <div class="who"><h1 id="me-name"></h1><button class="link" data-act="signout">Sign out</button></div>
 
     <!-- CLOCK tab -->
@@ -229,6 +233,7 @@
 <script src="common.js"></script>
 <script src="report.js"></script>
 <script src="attendance.js"></script><script src="planning.js"></script>
+<script src="offline.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const TOK_KEY = 'apexclock_token';
@@ -253,7 +258,10 @@ async function boot() {
   await signInStart();
 }
 async function signInStart() {
-  try { START = await rpc('clock_start'); } catch (e) { $('loading').textContent = e.message; return; }
+  try { START = await rpc('clock_start'); } catch (e) {
+    $('loading').textContent=e.message+' ';
+    const b=document.createElement('button');b.textContent='Retry';b.onclick=boot;$('loading').append(b);return;
+  }
   $('hero-day').textContent = new Date().toLocaleDateString('en-US', { timeZone: 'America/Cayman', weekday: 'long', month: 'long', day: 'numeric' });
   show('s-role');
 }
@@ -287,17 +295,30 @@ async function signIn(pin, newPin) {
   } catch (e) { showErr('pin-err', e.message); if (!$('s-pin').classList.contains('hidden')) validatePin(); else { openPin(); showErr('pin-err', e.message); } }
 }
 async function signOut() {
+  show('loading'); clockMobile.clear();clockSheet=null;
   const t = localStorage.getItem(TOK_KEY); localStorage.removeItem(TOK_KEY);
   if (t) rpc('clock_logout', { p_token: t }).catch(() => {});
   $('myPlan').replaceChildren();$('planMessage').textContent='';$('availability').open=false;$('planForm').reset(); ME = null; monthMode=false; weekBack=0; tab='clock'; await signInStart();
 }
 
 // ---------- signed in ----------
-async function loadMe() {
-  try { ME = await rpc('clock_staff_sheet', { p_token: localStorage.getItem(TOK_KEY) }); }
+let loadingSheet;
+function loadMe(){
+  if(!loadingSheet)loadingSheet=loadStaffSheet().finally(()=>{loadingSheet=null});
+  return loadingSheet;
+}
+async function loadStaffSheet() {
+  const token=tok();
+  try {
+    const next=await clockMobile.read(token);
+    if(token!==tok())return;
+    ME=next;
+  }
   catch (e) {
-    if (e.code === 'signed_out') { localStorage.removeItem(TOK_KEY); return signInStart(); }
-    show('loading'); $('loading').textContent = e.message; return;
+    if (e.code === 'signed_out') return signOut();
+    if(token!==tok())return;
+    show('loading'); $('loading').textContent = e.message+' ';
+    const retry=document.createElement('button');retry.textContent='Retry';retry.onclick=loadMe;$('loading').append(retry);return;
   }
   $('me-name').textContent = ME.name;
   $('hdr').textContent = ME.kind === 'tech' ? 'Apex Clock · Tech' : 'Apex Clock · Sub';
@@ -395,7 +416,7 @@ async function act(btn, fn) {
   try { await fn(); btn.textContent = label; delete btn.dataset.busy; }
   catch (e) {
     btn.textContent = label; delete btn.dataset.busy;
-    if (e.code === 'signed_out') { localStorage.removeItem(TOK_KEY); return signInStart(); }
+    if (e.code === 'signed_out') return signOut();
     showErr('clock-err', e.message); validate();
   }
 }
@@ -408,10 +429,12 @@ function done(color, title, at, detail) {
 const first = () => ME.name.split(' ')[0];
 const tok = () => localStorage.getItem(TOK_KEY);
 
+function pendingDone(r){done('var(--amber)',r.local?'Pending sync':'Pending office review',r.at,r.local?'Saved on this device. Reopen Apex Clock online to sync.':'Sent to the office for review.')}
 function subPunch(kind) {
   act($(kind === 'in' ? 'btn-sub-in' : 'btn-sub-out'), async () => {
-    const r = await rpc('clock_staff_event', { p_token: tok(), p_action: kind, p_tech: kind === 'in' ? pick.tech : null,
+    const r = await clockMobile.submit({ p_token: tok(), p_action: kind, p_tech: kind === 'in' ? pick.tech : null,
       p_review: kind==='out' && $('sub-review').checked, p_note: $(kind === 'in' ? 'sub-in-note' : 'sub-out-note').value });
+    if(r.pending)return pendingDone(r);
     if (kind === 'in') done('var(--green)', `Clocked IN, ${first()}`, r.at, `Working with ${r.tech}. Remember to clock out at the end of the shift.`);
     else done('var(--red)', `Clocked OUT, ${first()}`, r.at, `Shift with ${r.tech}: ${fmtTime(r.since)} – ${fmtTime(r.at)}. Daily lunch ${r.daily_break} min.`);
   });
@@ -420,8 +443,9 @@ function techPunch(action) {
   const btn = $({ start: 'btn-start', switch: 'btn-switch', end: 'btn-end' }[action]);
   act(btn, async () => {
     const typed = action === 'end' ? '' : $(action + '-newjob').value.trim();
-    const r = action==='switch'?await rpc('clock_switch_crew',{p_token:tok(),p_job:typed?null:pick.job||null,p_job_name:typed||null,...switchSelection()}):await rpc('clock_staff_event', { p_token: tok(), p_action: action, p_job: typed ? null : (pick.job || null), p_job_name: typed || null,
+    const r = await clockMobile.submit({ p_token: tok(), p_action: action, ...(action==='switch'?switchSelection():{}), p_job: typed ? null : (pick.job || null), p_job_name: typed || null,
       p_review: action==='end' && $('tech-review').checked, p_note: action === 'start' ? $('start-note').value : action === 'end' ? $('end-note').value : null });
+    if(r.pending)return pendingDone(r);
     if (action === 'start') done('var(--green)', `Started ${r.job}`, r.at, `Your sub-contractors' time now goes to this job. Switch job when you move.`);
     else if (action === 'switch') done('var(--blue)', `Now on ${r.job}`, r.at, `${r.prev_job}: ${fmtTime(r.prev_since)} – ${fmtTime(r.at)}.`);
     else done('var(--red)', `Day ended, ${first()}`, r.at, `Last job ${r.job}: ${fmtTime(r.since)} – ${fmtTime(r.at)}. Daily lunch ${r.daily_break} min.`);
@@ -450,7 +474,7 @@ function renderHours(){
  $('week-label').textContent=dayLabel(from)+' – '+dayLabel(to);
  document.querySelector('[data-week="1"]').disabled=!weekBack;
  document.querySelector('[data-week="-1"]').disabled=weekBack>=5;
- const w=attendancePeriod(ME,ME.kind,ME.id,from,to);
+ const w=attendancePeriod(ME.confirmed||ME,ME.kind,ME.id,from,to);
  $('week-total').innerHTML=[['Scheduled',clockDuration(w.scheduled)],['Worked',clockDuration(w.worked)],['Difference',clockDelta(w.worked-w.scheduled)]].map(([k,v])=>`<div><small>${k}</small><b>${v}</b></div>`).join('');
  $('hours-list').innerHTML=(monthly?w.days.slice().reverse():w.days).map(d=>{
    const req=ME.requests?.find(x=>x.day===d.date);
@@ -474,8 +498,9 @@ $('hours-list').onclick=async ev=>{
  try { await rpc('clock_staff_event',{p_token:tok(),p_action:'request',p_day:b.dataset.request,p_note:note}); await loadMe(); }
  catch(e){alert(e.message);b.disabled=false}
 };
+let clockSheet,clockDate,closedHours;
 function liveClock(){
- if(!ME || tab!=='clock')return;
+ if(!ME || tab!=='clock'||document.hidden)return;
  const tech=ME.kind==='tech';
  const active=tech?ME.entries.find(e=>!e.end_at)?.start_at:ME.status?.in&&ME.status.since;
  const box=$('elapsed');
@@ -483,8 +508,13 @@ function liveClock(){
  if(!active)return;
  const seconds=Math.max(0,Math.floor((Date.now()-new Date(active))/1000));
  const hms=[Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(n=>String(n).padStart(2,'0')).join(':');
- const blocks=tech?techEntries(ME.entries):buildShifts(ME.punches);
- const elapsed=blocks.filter(b=>b.day===todayYmd()&&b.net!=null).reduce((n,b)=>n+b.gross,0)+seconds/3600;
+ const date=todayYmd();
+ if(clockSheet!==ME||clockDate!==date){
+  const blocks=tech?techEntries(ME.entries):buildShifts(ME.punches);
+  closedHours=blocks.filter(b=>b.day===date&&b.net!=null).reduce((n,b)=>n+b.gross,0);
+  clockSheet=ME;clockDate=date;
+ }
+ const elapsed=closedHours+seconds/3600;
  box.innerHTML=`<small>${tech?'Current job':'Current shift'}</small><strong>${hms}</strong><small>${clockDuration(elapsed)} elapsed today before lunch</small>`;
 }
 setInterval(liveClock,1000);
@@ -545,7 +575,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) { hiddenAt = Date.now(); return; }
   if (Date.now() - hiddenAt > 120000 && ME && $('s-done').classList.contains('hidden')) loadMe();
 });
-setupPlan();boot();
+setupPlan();clockMobile.init();boot();
 </script>
 </body>
 </html>
