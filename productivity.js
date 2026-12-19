@@ -42,6 +42,12 @@ const FYProductivity=(()=>{
    if(v.status==='matched'&&v.codes.length===1&&valid(v.codes[0])){const j=job(v.codes[0]);j.material=(j.material??0)+Number(v.cost)}
    else{
     materialReview.push(v);
+    const code=v.codes?.[0];
+    if(v.codes?.length===1&&/^SG-[0-9]+$/.test(code)&&!orders[code]){
+     const pending=job(code);
+     pending.name=pending.liveJob?.name||v.name||code;
+     pending.order={carry:true,reviewOnly:true,status:'Material review',title:v.sku,day:'No FY order'};
+    }
     // Flag any order in the FY cohort if cost cannot be reconciled.
     for(const k of v.codes||[])if(jobs.has(k))job(k).matIssues++;
    }
@@ -131,10 +137,10 @@ if(typeof document!=='undefined')(()=>{
  }
  function jobList(){
   const q=norm($('fy-search').value), low=$('fy-min').value, high=$('fy-max').value, filter=$('fy-filter').value;
-  visible=model.jobs.filter(j=>j.order&&(!j.order.carry||j.revenue>0)).map(metrics).filter(x=>{
+  visible=model.jobs.filter(j=>j.order&&(!j.order.carry||j.revenue>0||packet.budgets?.[j.key]?.overrides?.revenue?.amount>0)).map(metrics).filter(x=>{
    const j=x.j;
    return (!q||norm([x.key,x.name,j.order.ref,j.order.title,j.order.project,j.order.address,j.order.rep,...(j.order.items||[]),...Object.values(model.source.invoices||{}).filter(v=>v.codes.includes(j.key)).map(v=>v.number),j.liveJob?.name,j.order.status,...j.rows.map(r=>r.site)].join(' ')).includes(q))
-    &&(!low||x.value>=+low)&&(!high||x.value<=+high)
+    &&(!low||x.value!=null&&x.value>=+low)&&(!high||x.value!=null&&x.value<=+high)
     &&(!filter|| (filter==='carry'?j.order.carry:filter==='current'?!j.order.carry:filter==='missing'?!x.est:filter==='over'?x.budget!=null&&x.hours>x.budget:filter==='rates'?j.missing>0:j.order.status===filter));
   }).sort((a,b)=>{
    const x=a[sortKey],y=b[sortKey];
@@ -206,7 +212,7 @@ if(typeof document!=='undefined')(()=>{
   const modal=$('fy-dialog'), title=$('fy-dialog-title'), select=$('fy-map-value');
   const target=(packet.mappings||[]).find(m=>m.kind===kind&&m.source_key===(kind==='entry'?key:norm(key)))?.target||'';
   title.textContent=kind==='person'?'Link employee · '+key:kind==='entry'?'Allocate historical entry':'Map all site entries · '+key;
-  const opts=kind==='person'?[['','Auto by exact name'],['historical','Historical only'],...[...model.livePeople].map(([k,n])=>[k,n])]:[['','Auto match'],['unallocated','Unallocated'],['indirect','Indirect activity'],...model.jobs.filter(j=>j.order).map(j=>[j.key,label(j.key)+' · '+(j.order.title||'')])];
+  const opts=kind==='person'?[['','Auto by exact name'],['historical','Historical only'],...[...model.livePeople].map(([k,n])=>[k,n])]:[['','Auto match'],['unallocated','Unallocated'],['indirect','Indirect activity'],...model.jobs.filter(j=>j.order&&!j.order.reviewOnly).map(j=>[j.key,label(j.key)+' · '+(j.order.title||'')])];
   select.innerHTML=options([...new Map(opts)],target);
   $('fy-map-save').onclick=async()=>{const b=$('fy-map-save');b.disabled=true;try{await save(kind,kind==='entry'?key:norm(key),{target:select.value});modal.close()}catch(err){toast(err.message,5000)}finally{b.disabled=false}};
   modal.showModal();
@@ -246,10 +252,11 @@ if(typeof document!=='undefined')(()=>{
   });
   box.innerHTML='<p>'+e([j.order.day,j.order.project,j.order.address,j.order.ref,j.order.rep,j.order.status.replaceAll('_',' ')].filter(Boolean).join(' · '))+' · KYD</p>'+
    '<p>'+e((j.order.items||[j.order.title]).join(' · '))+'</p>'+
+   (j.order.reviewOnly?'<p class="fy-warn">Reference from Profit By Item. Enter a positive FY invoice total and note to include this job in Jobs. The material still needs verification.</p>':'')+
    (j.order.carry?'<p class="fy-warn">Carryover · hours, costs and invoices cover this FY only. The order and cost sheet cover the full job.</p>':'')+
    '<div class="kpis">'+cards.map(([l,v])=>'<div class="kpi"><small>'+l+'</small><div class="v">'+v+'</div></div>').join('')+'</div>'+
    '<div class="fy-sheet"><b>'+e(x.sheet?.file||'No cost sheet')+'</b> <label class="fy-link">'+(x.sheet?'Replace':'Upload')+' cost sheet (.xlsx)<input id="fy-file" type="file" accept=".xlsx"></label><div id="fy-preview"></div></div>'+
-   (est&&valueCents(est.total)!==valueCents(x.value)?'<p class="fy-warn">Sales order differs from the cost sheet by '+cash(x.value-est.total)+'.</p>':'')+
+   (est&&x.value!=null&&valueCents(est.total)!==valueCents(x.value)?'<p class="fy-warn">Sales order differs from the cost sheet by '+cash(x.value-est.total)+'.</p>':'')+
    table(['Job comparison','Cost sheet','Actual so far','Difference'],rows)+
    '<p class="fy-warn">'+[j.missing?fmt(j.missing)+' hours need rates':!x.hours?'No hours allocated':'',x.material==null?'Material cost incomplete':x.override!=null?'Manual material cost used':'',j.matIssues?'Check material items below':''].filter(Boolean).join(' · ')+'</p>'+
    '<form class="bar" id="fy-adjust">'+inputs.map(([id,l,v])=>'<label>'+l+'<input type="number" min="0" step="0.01" '+(id==='progress'?'max="100"':'')+' name="'+id+'" value="'+e(v??'')+'" placeholder="'+(id==='materials'?'Automatic':id==='progress'?'0–100':'0.00')+'"></label>').join('')+'<button class="btn pri">Save costs & progress</button></form>'+
@@ -257,7 +264,7 @@ if(typeof document!=='undefined')(()=>{
    '<details open><summary>Employee hours · '+fmt(j.historical)+' imported / '+fmt(j.live)+' live</summary><form id="fy-job-rates">'+
    table(['Employee','Regular','OT','Double OT','Hours','Default/h','This job/h','Labour'],rateRows)+
    (rateRows.length?'<div class="bar"><button class="btn pri">Save job rates</button><small>Clear a rate and save to restore the dated FY rate or staff rate. Overtime multipliers still apply.</small></div>':'')+'</form></details>'+
-   '<details '+(x.manual.value||x.manual.revenue?'open':'')+'><summary>Edit sales order &amp; invoice values</summary><p class="muted">Manual amounts replace the imported totals for this job only. Clear an amount and save to restore its import.</p><form id="fy-amounts">'+
+   '<details '+(j.order.reviewOnly||x.manual.value||x.manual.revenue?'open':'')+'><summary>Edit sales order &amp; invoice values</summary><p class="muted">Manual amounts replace the imported totals for this job only. Clear an amount and save to restore its import.</p><form id="fy-amounts">'+
    amounts.map(([key,label])=>'<div class="bar"><label>'+label+' (KYD) · imported '+cash(j[key])+'<input type="number" step="0.01" min="0" name="'+key+'" placeholder="Imported" value="'+(x.manual[key]?.amount??'')+'"></label><label style="flex:1">Note for manual '+label.toLowerCase()+'<input style="width:100%" maxlength="500" name="'+key+'Note" value="'+e(x.manual[key]?.note||'')+'" placeholder="Reason or document reference"></label></div>').join('')+
    '<button class="btn pri">Save values</button></form></details>'+
    '<details><summary>Time entries ('+j.rows.length+')</summary>'+table(['Date','Employee','Source','Site','Hours','Rate'],j.rows.map(r=>[e(r.day),e(r.person),e(r.source),e(r.site)+(r.source==='live'?' '+btn('site',r.site,'Map site'):''),fmt(h(r)),cash(r.rate)]))+'</details>'+

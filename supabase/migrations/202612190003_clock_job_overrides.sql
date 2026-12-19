@@ -6,7 +6,8 @@ declare err text:=apexclock.admin_err(p_code); k text; v jsonb; a numeric; resul
 begin
  if err is not null then return jsonb_build_object('error',err); end if;
  if jsonb_typeof(p_changes) is distinct from 'object' or length(p_changes::text)>32000
- or not exists(select 1 from apexclock.fy_productivity_source where kind='orders' and source_key=p_job)
+ or not exists(select 1 from apexclock.fy_productivity_source where (kind='orders' and source_key=p_job)
+ or (kind='materials' and data->'codes'=jsonb_build_array(p_job) and p_job ~ '^SG-[0-9]+$'))
  then return '{"error":"Invalid job or changes."}'; end if;
  for k,v in select * from jsonb_each(p_changes) loop
   if k not in ('value','revenue') and (length(k)>220 or k !~ '^rate:(tech:[0-9]+|sub:[0-9]+|wiw:.+)$')

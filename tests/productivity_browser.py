@@ -9,6 +9,7 @@ data={'techs':[{'id':1,'name':'Alex Example','active':True}],'subs':[],'jobs':[{
 source['orders']['SG-11137']['title']='Synthetic screens'
 source['orders']['SG-12']=dict(name='Another',status='confirmed',day='2026-07-01',value=5000)
 source['orders']['SG-13']=dict(name='Large',status='confirmed',day='2026-07-01',value=50001)
+source['materials']['unverified']=dict(status='review',codes=['SG-222'],name='Example screen',sku='AP-9',qty=1,invoice_qty=0,cost=123)
 def handle(route):
  url=route.request.url
  if url.startswith('http://127.0.0.1:'):return route.continue_()
@@ -93,6 +94,18 @@ with sync_playwright() as pw:
  assert page.locator('[data-open]').first.get_attribute('data-open')=='SG-11137'
  page.click('[data-sort=value]')
  assert page.locator('[data-open]').first.get_attribute('data-open')=='SG-12'
+ page.click('[data-fy-mode=material]')
+ page.click('[data-fy-key="SG-222"]')
+ page.fill('#fy-amounts [name=revenue]','6100')
+ page.fill('#fy-amounts [name=revenueNote]','FY test')
+ page.click('#fy-amounts button')
+ page.wait_for_selector('#fy-detail td:text("$6,100.00")',timeout=5000)
+ page.click('#fy-detail button:text("Close")')
+ page.click('[data-fy-mode=jobs]')
+ page.click('#fy-reset')
+ page.fill('#fy-search','SG-222')
+ assert 'Manual' in page.inner_text('#fy-content')
+ assert 'Review' in page.inner_text('#fy-content')
  page.click('[data-fy-mode=allocation]')
  page.fill('#fy-search','')
  page.click('[data-fy-action=entry]')
