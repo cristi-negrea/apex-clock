@@ -33,7 +33,29 @@ const FYProductivity=(()=>{
    if(/^(admin|warehouse|workshop|training|meeting|maintenance)(\s|$)/i.test(label))return 'indirect';
    return 'unallocated';
   }
-  function allocation(k,r){const m=get('entry',k)||get('site',norm(r.site));return m&&valid(m)?m:resolve(r.site,r.codes,r.ap)}
+  // When I Work sometimes drops the AP prefix but keeps the unit, site and APX reference.
+  const siteKey=s=>norm(s).replace(/^ap\s*-\s*\d+\b/,'').replace(/[^a-z0-9]+/g,' ').trim();
+  const bySite=new Map(),byRef=new Map();
+  for(const [k,o] of Object.entries(orders)){
+   for(const raw of [o.project,o.ref]){
+    const key=siteKey(raw), ids=key.match(/\bapx\d+\b/g)||[];
+    for(const [index,label] of [[bySite,key],...ids.map(id=>[byRef,id])]){
+     if(!label)continue;
+     if(!index.has(label))index.set(label,new Set());
+     index.get(label).add(k);
+    }
+   }
+  }
+  function allocation(k,r){
+   const m=get('entry',k)||get('site',norm(r.site));
+   if(m&&valid(m))return m;
+   const usual=resolve(r.site,r.codes,r.ap);
+   if(usual!=='unallocated'||r.codes?.length||r.ap?.length)return usual;
+   const key=siteKey(r.site),ids=key.match(/\bapx\d+\b/g)||[],matches=bySite.get(key);
+   if(ids.length!==1||key===ids[0]||matches?.size!==1||byRef.get(ids[0])?.size!==1)return usual;
+   const [candidate]=matches;
+   return valid(candidate)?candidate:usual;
+  }
   for(const [id,v] of Object.entries(invoices)){
    if(v.codes.length===1&&valid(v.codes[0])&&+v.value!==0){const j=job(v.codes[0]);j.revenue=(j.revenue??0)+Number(v.value)}
    else if(+v.value!==0)invoiceReview.push(v);
@@ -145,7 +167,7 @@ if(typeof document!=='undefined')(()=>{
   const override=inputs.materials??calc.materials, material=override!=null?+override:j.matIssues?null:j.material;
   const labour=h(j)&&!j.missing?j.cost:null;
   const other=+(inputs.other??calc.other??0),consumables=+(inputs.consumables??0);
-  const estimated=est?sumMoney(est.landed,est.labour,est.bucking):null;
+  const estimated=est?sumMoney(est.landed,est.labour,est.bucking,est.extras):null;
   const total=material==null||labour==null?null:sumMoney(material,labour,other,consumables);
   const manual=b.overrides||{},value=manual.value?.amount??j.value,revenue=manual.revenue?.amount??j.revenue;
   const profit=total!=null&&revenue!=null?(valueCents(revenue)-valueCents(total))/100:null;
@@ -245,7 +267,9 @@ if(typeof document!=='undefined')(()=>{
   compare('Labour cost',est?.labour,x.labour);
   compare('Landed materials',est?.landed,x.material);
   compare('Consumables',est?.bucking,x.consumables);
-  compare('Other direct costs',null,x.other);
+  const extraLines=(x.sheet?.sheets||[]).filter(s=>s.used).flatMap(s=>s.extras||[]);
+  const breakdown=extraLines.map(line=>e(line.label)+' · '+cash(line.amount)).join('<br>');
+  compare('Other direct costs'+(breakdown?'<br><small>'+breakdown+'</small>':''),est?.extras||null,x.other);
   compare('Sales order value'+(x.manual.value?' · Manual':''),est?.total,x.value,cash,false);
   compare('Invoiced this FY'+(x.manual.revenue?' · Manual':''),null,x.revenue);
   compare('<b>FY profit on recorded costs</b>',null,x.profit);
@@ -274,7 +298,7 @@ if(typeof document!=='undefined')(()=>{
    table(['Job comparison','Cost sheet','Actual so far','Difference'],rows)+costSummary([x])+
    '<p class="fy-warn">'+[j.missing?fmt(j.missing)+' hours need rates':!x.hours?'No hours allocated':'',x.material==null?'Material cost incomplete':x.override!=null?'Manual material cost used':'',j.matIssues?'Check material items below':''].filter(Boolean).join(' · ')+'</p>'+
    '<form class="bar" id="fy-adjust">'+inputs.map(([id,l,v])=>'<label>'+l+'<input type="number" min="0" step="0.01" '+(id==='progress'?'max="100"':'')+' name="'+id+'" value="'+e(v??'')+'" placeholder="'+(id==='materials'?'Automatic':id==='progress'?'0–100':'0.00')+'"></label>').join('')+'<button class="btn pri">Save costs & progress</button></form>'+
-   '<p class="muted">Blank consumables and other costs count as zero. Productivity compares hours allowed for work completed with hours used. FY profit uses invoices less recorded costs. Unallocated time and credits can change it.</p>'+
+   '<p class="muted">Blank consumables and other costs count as zero. Check Materials before entering other costs to avoid counting an item twice. Productivity compares hours allowed for work completed with hours used. FY profit uses invoices less recorded costs. Unallocated time and credits can change it.</p>'+
    '<details open><summary>Employee hours · '+fmt(j.historical)+' imported / '+fmt(j.live)+' live</summary><form id="fy-job-rates">'+
    table(['Employee','Regular','OT','Double OT','Hours','Default/h','This job/h','Labour'],rateRows)+
    (rateRows.length?'<div class="bar"><button class="btn pri">Save job rates</button><small>Clear a rate and save to restore the dated FY rate or staff rate. Overtime multipliers still apply.</small></div>':'')+'</form></details>'+
@@ -325,7 +349,7 @@ if(typeof document!=='undefined')(()=>{
      const missing=Object.entries(cells).some(([ref,v])=>/^A\d+$/.test(ref)&&/^(landed|project total|labou?r$|bucking)/i.test(String(v).trim())&&(!Number.isFinite(cells['B'+ref.slice(1)])||(/^labou?r$/i.test(String(v).trim())&&!Number.isFinite(cells['D'+ref.slice(1)]))));
      if(missing){sh.invalid=true;sh.used=false}
     }
-    preview.innerHTML=sheets.map((s,i)=>'<label><input type="checkbox" value="'+i+'" '+(s.used?'checked':'')+(s.invalid?' disabled':'')+'> '+e(s.name)+' · '+fmt(s.labour_hrs)+' h · '+cash(s.landed)+' landed · '+cash(s.total)+(s.invalid?' · Recalculate and save in Excel':'')+'</label>').join('')+'<button class="btn pri" type="button">Save selected sheets</button>';
+    preview.innerHTML=sheets.map((s,i)=>'<label><input type="checkbox" value="'+i+'" '+(s.used?'checked':'')+(s.invalid?' disabled':'')+'> '+e(s.name)+' · '+fmt(s.labour_hrs)+' h · '+cash(s.landed)+' landed · '+(s.extras||[]).map(v=>e(v.label)+' '+cash(v.amount)+' · ').join('')+cash(s.total)+(s.invalid?' · Recalculate and save in Excel':'')+'</label>').join('')+'<button class="btn pri" type="button">Save selected sheets</button>';
     preview.querySelector('button').onclick=ev=>{
      preview.querySelectorAll('input').forEach(c=>sheets[c.value].used=c.checked&&!c.disabled);
      if(!sheets.some(s=>s.used)){preview.insertAdjacentHTML('beforeend','<p>Select a valid sheet.</p>');return}
