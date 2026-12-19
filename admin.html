@@ -1192,7 +1192,7 @@ function openJobDetail(j, allTime) {
     const row = (label, est, act, money_, goodLow = true, note = '') => { const d = est != null && act != null ? act - est : null, bad = d != null && (goodLow ? d > 0 : d < 0);
       const f = x => x == null ? '<span class="muted">—</span>' : money_ ? money(x) : hrs(x) + ' h';
       return `<tr><td>${label}${note ? `<br><small class="muted">${note}</small>` : ''}</td><td class="num">${f(est)}</td><td class="num">${f(act)}</td><td class="num" style="color:${d == null ? '' : bad ? '#c0392b' : 'var(--green)'}">${d == null ? '' : (d > 0 ? '+' : '') + (money_ ? money(d) : hrs(d) + ' h')}</td></tr>`; };
-    const estCost = e ? e.landed + e.labour + e.bucking : null, actCost = actLab + (mat ?? (e ? e.landed : 0)) + (e ? e.bucking : 0) + other;
+    const estCost = e ? e.landed + e.labour + e.bucking + e.extras : null, actCost = actLab + (mat ?? (e ? e.landed : 0)) + (e ? e.bucking : 0) + other;
     const estProfit = e ? e.total - estCost : null, actProfit = value != null ? value - actCost : null;
     const done = g('jc-pct') != null ? Math.min(100, Math.max(0, g('jc-pct'))) / 100 : null;
     const prod = e && e.labour_hrs && all.hours && done ? e.labour_hrs * done / all.hours : null, proj = done ? all.hours / done : null;
@@ -1207,7 +1207,7 @@ function openJobDetail(j, allTime) {
         ${row('Labour cost', estLab, actLab, true, true, `each person's cost per hour, overtime 1.5×${noRate ? `; ${hrs(noRate)} h by people with no cost set, at ${money(rate)}/h` : ''}`)}
         ${row('Materials (landed cost)', e ? e.landed : null, mat, true, true, mat == null ? 'not in stock in Zoho yet' : (g('jc-mat') != null ? 'entered by hand' : 'value of the job\'s stock in Zoho'))}
         ${row('Bucking, screws, consumables', e ? e.bucking : null, e ? e.bucking : null, true)}
-        ${other ? row('Other costs', null, other, true) : ''}
+        ${(other || e?.extras) ? row('Other costs', e?.extras || null, other, true) : ''}
         ${row('Total cost', estCost, actCost, true)}
         ${row('Job value', e ? e.total : null, value, true, false, g('jc-value') != null ? 'entered by hand' : rec.zoho_total != null ? 'Zoho sales order total' : 'from the cost sheet')}
         ${row('Gross profit', estProfit, actProfit, true, false)}</table>`;
