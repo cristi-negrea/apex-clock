@@ -59,7 +59,8 @@ async function stockScan(api: string, H: RequestInit, jobs: Job[]): Promise<stri
   if (matched.length) for (const c of (await rpc("clock_service_item_cache", { p_ids: matched.map((s) => s.item_id) })) ?? []) cache.set(c.item_id, c);
   const fresh: unknown[] = [], billCache = new Map<string, any>();
   let calls = 0, billsOk = true;
-  for (const s of matched) {
+  // delivered items first: they have no stock-on-hand value to fall back on
+  for (const s of [...matched].sort((a, b) => a.qty - b.qty)) {
     const c = cache.get(s.item_id);
     if (c && c.stamp === key(s)) continue;
     if (!billsOk || calls > 70) continue; // stay well under Zoho's per-minute limit; the rest fill in on the next sync
@@ -81,13 +82,13 @@ async function stockScan(api: string, H: RequestInit, jobs: Job[]): Promise<stri
   if (fresh.length) await rpc("clock_service_item_cache_set", { p_rows: fresh });
   // 2) fallback for stock still on hand that has no bill value yet: Zoho's inventory valuation (landed asset value)
   let report: Map<string, number> | null = null;
-  const need = matched.filter((s) => s.qty > 0 && !(cache.get(s.item_id)?.billed_qty));
+  const need = matched.filter((s) => !(cache.get(s.item_id)?.billed_qty));
   if (need.length) { try { report = await valuation(api, H); } catch (_e) { report = null; } }
   for (const s of matched) {
     const c = cache.get(s.item_id);
     let v: number | null = null, src = "landed";
     if (c?.billed_qty) v = Number(c.value);
-    else if (report?.has(s.item_id)) { v = report.get(s.item_id)!; src = "valuation"; }
+    else if (report?.get(s.item_id)) { v = report.get(s.item_id)!; src = "valuation"; }
     else if (s.qty <= 0) continue; // delivered/used item with no bill: nothing to count
     const st = (s.job.stock ??= { value: 0, items: [] as unknown[], in_stock: false }) as { value: number; items: unknown[]; in_stock: boolean };
     st.items.push({ id: s.item_id, name: s.name, sku: s.sku, qty: s.qty, value: v == null ? null : Math.round(v * 100) / 100, src });
@@ -119,22 +120,33 @@ async function valuation(api: string, H: RequestInit) {
   return map;
 }
 
-// landed costs allocated to a bill's lines: line_item_id => amount (KYD)
+// landed costs allocated to a bill's lines: line_item_id => amount in KYD. Each landed cost is entered on its own
+// bill (freight, customs, ...), in that bill's currency, so it is converted with that bill's exchange rate.
+const fxCache = new Map<string, number>();
+async function billFx(api: string, H: RequestInit, id: unknown) {
+  if (id == null) return 1;
+  if (!fxCache.has(String(id))) {
+    try { fxCache.set(String(id), Number((await zget(`${api}/books/v3/bills/${id}?organization_id=${ORG}`, H)).bill?.exchange_rate) || 1); await sleep(300); }
+    catch (_e) { return 1; }
+  }
+  return fxCache.get(String(id))!;
+}
 async function landed(api: string, H: RequestInit, bill: any) {
   const m = new Map<string, number>();
-  const put = (id: unknown, amt: unknown) => { if (id == null || amt == null || isNaN(Number(amt))) return; m.set(String(id), (m.get(String(id)) ?? 0) + Number(amt)); };
+  const put = (id: unknown, amt: unknown, fx: number) => { if (id == null || amt == null || isNaN(Number(amt))) return; m.set(String(id), (m.get(String(id)) ?? 0) + Number(amt) * fx); };
   const lineOf = (x: any) => x.bill_item_id ?? x.line_item_id ?? x.bill_line_item_id;
-  const amtOf = (x: any) => x.bcy_allocated_amount ?? x.allocated_amount ?? x.amount;
-  const add = (lc: any) => {
+  const amtOf = (x: any) => x.allocated_amount ?? x.amount;
+  const add = (lc: any, fx: number) => {
     const allocs = lc?.cost_allocations ?? lc?.allocations;
-    if (Array.isArray(allocs)) { for (const a of allocs) put(lineOf(a), amtOf(a)); return true; }
-    if (lc && lineOf(lc) != null) { put(lineOf(lc), amtOf(lc)); return true; }
+    if (Array.isArray(allocs)) { for (const a of allocs) put(lineOf(a), amtOf(a), fx); return true; }
+    if (lc && lineOf(lc) != null) { put(lineOf(lc), amtOf(lc), fx); return true; }
     return false;
   };
   for (const lc of [...(bill.allocated_landed_costs ?? []), ...(bill.landed_costs ?? bill.landedcosts ?? [])]) {
-    if (add(lc)) continue;
+    const fx = lc?.reference_entity_type === "bill" ? await billFx(api, H, lc.reference_entity_id) : 1;
+    if (add(lc, fx)) continue;
     if (!lc?.landed_cost_id) continue;
-    try { add((await zget(`${api}/books/v3/bills/${bill.bill_id}/landedcosts/${lc.landed_cost_id}?organization_id=${ORG}`, H)).landed_cost); await sleep(300); } catch (_e) { /* keep the supplier cost */ }
+    try { add((await zget(`${api}/books/v3/bills/${bill.bill_id}/landedcosts/${lc.landed_cost_id}?organization_id=${ORG}`, H)).landed_cost, fx); await sleep(300); } catch (_e) { /* keep the supplier cost */ }
   }
   return m;
 }
