@@ -63,8 +63,20 @@ with sync_playwright() as p:
   if who=='tech':
    entry['end_at']=None;page.reload();page.wait_for_selector('#elapsed');page.click('[data-act=show-end]');page.click('#btn-end');page.wait_for_selector('#s-done');entry['end_at']=hour(16)
  page.set_viewport_size({'width':1360,'height':850})
+ data['jobs'].extend([
+  dict(id=81,name='Closed stock',active=False,stock_items=[dict(name='Leftover',qty=1,value=123)]),
+  dict(id=82,name='Old order',active=False,stock_items=[dict(name='Historical',qty=0,value=3661.27)]),
+  dict(id=83,name='Empty job',active=True,stock_items=[dict(name='Empty',qty='0',value=88)]),
+  dict(id=84,name='Mixed job',active=True,stock_value=999,stock_items=[dict(name='In warehouse',qty='2',value=80.25),dict(name='On shelf',qty=1,value='20.10'),dict(name='Consumed',qty=0,value=898.65)]),
+  dict(id=85,name='Unpriced job',active=True,stock_items=[dict(name='Pending cost',qty=1,value=None)])
+ ])
  page.goto('http://127.0.0.1:8034/admin.html')
  page.wait_for_selector('#now-kpis .kpi')
+ ready=page.inner_text('#now-ready')
+ assert page.locator('#now-ready [data-schedjob]').count()==2,ready
+ assert all(s in ready for s in ('Mixed job','In warehouse','On shelf','$100.35','Unpriced job','Review')),ready
+ assert all(s not in ready for s in ('Closed stock','Old order','Empty job','Consumed')),ready
+ del data['jobs'][1:]
  page.click('[data-tab=sheets]')
  page.wait_for_selector('tr[data-openperson]')
  print(page.inner_text('#sheet-body')[:220])
