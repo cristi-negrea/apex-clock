@@ -420,6 +420,7 @@ if(typeof document!=='undefined')(()=>{
   if(b.dataset.fyAction){if(b.dataset.fyAction==='detail')details(b.dataset.fyKey);else edit(b.dataset.fyAction,b.dataset.fyKey)}
  });
  $('fy-refresh').onclick=()=>load(true);
+ window.FYP_RELOAD=()=>{packet=null};
  $('fy-search').oninput=()=>{page=0;draw()};
  $('fy-prev').onclick=()=>{page=Math.max(0,page-1);draw()};
  $('fy-next').onclick=()=>{page++;draw()};

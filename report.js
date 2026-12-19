@@ -430,4 +430,46 @@ function estimateTotals(sheets) {
   return t;
 }
 
-if (typeof module !== 'undefined') module.exports = { importedSegs, addImportedHours, readXlsx, parseCostSheet, estimateTotals, mondayOf, jobCosting, jobLabourCost, buildShifts, techSummary, readCSV, toCSV, caymanMs, guessColumns, wiwBlocks, matchJobs, norm, techEntries, appBlocks, periodRange, hoursReport };
+// When I Work timesheet export (.xlsx, one tab per schedule) -> Productivity ledger rows.
+// Same fields and key as tools/prepare_fy_productivity.py, so re-importing a day refreshes it.
+function wiwTimesheetRows(sheets, companies = ['Apex Group', 'G-Tech', 'No Schedule']) {
+  const col = ref => ref.replace(/\d+/g, ''), rowOf = ref => +ref.replace(/[A-Z]+/g, '');
+  const p2 = n => String(n).padStart(2, '0');
+  const stamp = v => { // Excel serial (Cayman wall time, no DST) or text -> 'YYYY-MM-DDTHH:MM:SS-05:00'
+    if (typeof v === 'number' && isFinite(v) && v > 20000) { const d = new Date(Math.round((v - 25569) * 86400) * 1000);
+      return `${d.getUTCFullYear()}-${p2(d.getUTCMonth() + 1)}-${p2(d.getUTCDate())}T${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}:${p2(d.getUTCSeconds())}-05:00`; }
+    const m = /^(\d{4})-(\d\d)-(\d\d)[ T](\d\d?):(\d\d)(?::(\d\d))?/.exec(String(v || '').trim()) || null;
+    if (m) return `${m[1]}-${m[2]}-${m[3]}T${p2(m[4])}:${m[5]}:${m[6] || '00'}-05:00`;
+    const u = /^(\d\d?)\/(\d\d?)\/(\d{4})(?:\s+(\d\d?):(\d\d)(?::(\d\d))?\s*([AP]M)?)?/i.exec(String(v || '').trim());
+    if (!u) return null; let h = +(u[4] || 0); if (u[7]) h = h % 12 + (/p/i.test(u[7]) ? 12 : 0);
+    return `${u[3]}-${p2(u[1])}-${p2(u[2])}T${p2(h)}:${u[5] || '00'}:${u[6] || '00'}-05:00`;
+  };
+  const clean = x => String(x ?? '').trim().split(/\s+/).filter(Boolean).join(' ');
+  const num = x => +x || 0;
+  const codes = (x, p) => [...new Set([...String(x || '').matchAll(new RegExp('(?<![A-Z0-9])' + p + '\\s*-\\s*(\\d+)(?!\\d)', 'gi'))].map(m => p + '-' + m[1]))].sort();
+  const out = [], skipped = [];
+  for (const s of sheets) {
+    const grid = new Map(); for (const [ref, v] of Object.entries(s.cells)) { const r = rowOf(ref); if (!grid.has(r)) grid.set(r, {}); grid.get(r)[col(ref)] = v; }
+    const rows = [...grid.keys()].sort((a, b) => a - b); if (!rows.length) continue;
+    const head = grid.get(rows[0]), at = {}; for (const [c, v] of Object.entries(head)) at[clean(v)] = c;
+    if (!at['Date'] || !at['First Name'] || !at['Start Time']) continue;
+    if (!companies.includes(s.name)) { skipped.push(s.name); continue; }
+    for (const r of rows.slice(1)) {
+      const d = grid.get(r), g = k => d[at[k]];
+      const dayStamp = stamp(g('Date')); if (!dayStamp) continue;
+      const day = dayStamp.slice(0, 10), start = stamp(g('Start Time')), end = stamp(g('End Time')), site = clean(g('Job Site'));
+      out.push({ person: clean(clean(g('First Name')) + ' ' + clean(g('Last Name'))), day, start, end,
+        invalid: !start || !end || new Date(end) <= new Date(start), company: s.name, site,
+        reg: num(g('Regular')), ot: num(g('OT')), double: num(g('Double OT')), break_min: num(g('Unpaid Breaks')), codes: codes(site, 'SG'), ap: codes(site, 'AP') });
+    }
+  }
+  const seen = new Set(), rows = out.filter(v => { const k = [v.person, v.day, v.start, v.end, v.site, v.company].join('\u0001'); if (seen.has(k)) return false; seen.add(k); return true; });
+  const by = new Map(); rows.forEach(v => { const k = v.person.toLowerCase() + '|' + v.day; if (!by.has(k)) by.set(k, []); by.get(k).push(v); });
+  for (const g of by.values()) for (const v of g) v.conflict = v.invalid || g.some(o => o !== v && !o.invalid && v.start < o.end && o.start < v.end);
+  return { rows, skipped };
+}
+// json.dumps([...]) exactly as Python writes it (", " separators, non-ASCII escaped), for the entry key
+const pyJson = list => '[' + list.map(v => v == null ? 'null' : JSON.stringify(v).replace(/[\u0080-\uffff]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))).join(', ') + ']';
+const wiwKeyText = v => pyJson([v.person, v.day, v.start, v.end, v.site, v.company]);
+
+if (typeof module !== 'undefined') module.exports = { wiwTimesheetRows, wiwKeyText, importedSegs, addImportedHours, readXlsx, parseCostSheet, estimateTotals, mondayOf, jobCosting, jobLabourCost, buildShifts, techSummary, readCSV, toCSV, caymanMs, guessColumns, wiwBlocks, matchJobs, norm, techEntries, appBlocks, periodRange, hoursReport };
