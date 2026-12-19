@@ -64,7 +64,7 @@
   .hbar { display:inline-block; width:90px; height:8px; background:#eef1f4; border-radius:4px; overflow:hidden; vertical-align:middle; margin-right:6px; } .hbar i { display:block; height:100%; }
   .kpi .hbar { width:100%; margin:6px 0 2px; }
   .tag.so-difference { color:#864300;background:#fff0cd;padding:3px 7px;white-space:normal; }
-  .tag { display:inline-block; font-size:11px; padding:1px 7px; border-radius:9px; margin-left:4px; font-weight:600; } .tag.stock { background:#e3f6e8; color:#1f7a3d; } .tag.est { background:#e6eef7; color:#2d5d8a; }
+  .tag { display:inline-block; font-size:11px; padding:1px 7px; border-radius:9px; margin-left:4px; font-weight:600; } .tag.stock { background:#e3f6e8; color:#1f7a3d; } .tag.est { background:#e6eef7; color:#2d5d8a; } .tag.wiw { background:#fff3e0; color:#9a5b00; }
   table.cmp td, table.cmp th { padding:8px 10px; } table.cmp tr:nth-last-child(1) td, table.cmp tr:nth-last-child(3) td { font-weight:700; border-top:2px solid var(--line); }
   .sheetpick { background:#f7fafd; border:1px solid #d6e4f2; border-radius:10px; padding:10px 12px; margin:8px 0; }
   .jdhead { cursor:pointer; } .jdhead:hover { background:#f7fafd; }
@@ -367,7 +367,7 @@ nav button.on{color:var(--navy);background:white}
 
   <!-- REPORTS -->
   <section id="t-productivity" class="hidden">
-  <div class="row noprint" style="flex-wrap:wrap;gap:8px"><h2 style="margin:0">Productivity &amp; profitability</h2><button class="btn sm" id="fy-refresh">Refresh</button><button class="btn sm" id="fy-export">Export CSV</button></div>
+  <div class="row noprint" style="flex-wrap:wrap;gap:8px"><h2 style="margin:0">Productivity &amp; profitability</h2><button class="btn sm" id="fy-refresh">Refresh</button><button class="btn sm" id="fy-export">Export CSV</button><button class="btn sm pri" id="fy-add" title="Add a job that has no cost sheet yet">+ Add jobs</button></div>
   <p id="fy-status" class="muted">Loading…</p><div class="kpis" id="fy-kpis"></div>
   <div class="row noprint" id="fy-modes" style="flex-wrap:wrap;gap:5px">
    <button class="btn" data-fy-mode="jobs">Jobs</button><button class="btn" data-fy-mode="people">Employees</button><button class="btn" data-fy-mode="allocation">Hours allocation</button><button class="btn" data-fy-mode="held">Held hours</button><button class="btn" data-fy-mode="material">Material review</button><button class="btn" data-fy-mode="invoice">Invoice review</button>
@@ -531,6 +531,7 @@ nav button.on{color:var(--navy);background:white}
   <div class="row"><button class="btn" value="cancel">Cancel</button><button class="btn pri" type="button" id="dj-save">Save</button></div>
 </form></dialog>
 
+<dialog id="fy-add-dlg" style="width:min(92vw,760px);max-height:88vh;overflow:auto"><form method="dialog"><div class="row" style="gap:8px;align-items:center"><h3 style="flex:1;margin:0">Add jobs to Productivity</h3><button class="btn sm" value="close">Done</button></div><p class="muted" style="margin:6px 0">Jobs with a cost sheet are listed automatically. Add any other job here; jobs with worked hours come first.</p><input id="fy-add-q" type="search" placeholder="Search sales order, customer, quote or site" style="width:100%;margin-bottom:8px" aria-label="Search jobs to add"><div id="fy-add-list"></div></form></dialog>
 <dialog id="fy-dialog"><form class="form" method="dialog"><h3 id="fy-dialog-title"></h3><label>Allocation<select id="fy-map-value"></select></label><div class="row"><button class="btn" value="cancel">Cancel</button><button type="button" class="btn pri" id="fy-map-save">Save</button></div></form></dialog>
 <dialog id="fy-detail" style="width:min(90vw,950px);max-height:90vh;overflow:auto"><form method="dialog"><div class="row" style="flex-wrap:wrap;gap:8px"><h3 id="fy-detail-title" style="flex:1"></h3><button type="button" class="btn sm" id="fy-report-xlsx" title="Download this job's productivity report as an Excel workbook">Export Excel</button><button type="button" class="btn sm" id="fy-report-pdf" title="Download this job's productivity report as a PDF">Export PDF</button><button class="btn">Close</button></div></form><div id="fy-detail-body"></div></dialog>
 <div class="toast" id="toast"></div>
@@ -1066,11 +1067,23 @@ async function allJobHours(force) {
   hoursPending=fetchJobHours(force);
   try{return await hoursPending}finally{hoursPending=null}
 }
+// When I Work hours (imported into the Productivity ledger) are added to the live Apex Clock hours.
+let ALLR = null, WIWSEGS = [], WIWERR = '', WIWPK = null, WIWPK_AT = 0, WIWMAX = '';
+const jhNames = { tech: id => techName(id), sub: id => subName(id) };
+const jobBySo = so => D.jobs.find(x => x.zoho_number === so);
+const withImported = (list, from, to) => addImportedHours(list, WIWSEGS, { from, to, labour: LAB,
+  soOf: row => row.so || (row.job_id ? (D.jobs.find(x => x.id === row.job_id) || {}).zoho_number : null),
+  jobFor: (so, name) => { const rec = jobBySo(so); return rec ? { job_id: rec.id, job: rec.name } : { job_id: null, job: so + (name && name !== so ? ' · ' + name : '') }; } });
 async function fetchJobHours(force) {
   if (ALLJ && !force && Date.now() - ALLJ_AT < 300000) return ALLJ;
   await loadLabour();
-  const r = await rpc('clock_admin_data', { p_code: CODE, p_from: '2024-01-01T00:00:00' + TZ_OFFSET, p_to: addDays(today(), 1) + 'T00:00:00' + TZ_OFFSET });
-  ALLJ = new Map(); jobCosting(r, { from: '2024-01-01', to: today() }, LAB, { tech: techName, sub: subName }).forEach(j => { if (j.job_id) ALLJ.set(j.job_id, j); });
+  const [r, packet] = await Promise.all([rpc('clock_admin_data', { p_code: CODE, p_from: '2024-01-01T00:00:00' + TZ_OFFSET, p_to: addDays(today(), 1) + 'T00:00:00' + TZ_OFFSET }),
+    WIWPK && Date.now() - WIWPK_AT < 300000 ? WIWPK : rpc('clock_fy_productivity', { p_code: CODE }).then(pk => { WIWPK = pk; WIWPK_AT = Date.now(); return pk; }).catch(e => { WIWERR = e.message; return null; })]);
+  if (r.jobs) D.jobs = r.jobs;
+  ALLR = r; WIWSEGS = [];
+  if (packet) WIWMAX = Object.values((packet.source || {}).hours || {}).reduce((a, x) => x.day > a ? x.day : a, '');
+  if (packet) { try { WIWSEGS = importedSegs(FYProductivity.model(packet, r, LAB, today() < FYProductivity.end ? today() : FYProductivity.end)); WIWERR = ''; } catch (e) { WIWERR = e.message; } }
+  ALLJ = new Map(); withImported(jobCosting(r, { from: '2024-01-01', to: today() }, LAB, jhNames), '2024-01-01', today()).forEach(j => { if (j.job_id) ALLJ.set(j.job_id, j); });
   ALLJ_AT = Date.now(); return ALLJ;
 }
 function jhRange() {
@@ -1112,11 +1125,10 @@ async function loadJobHours() {
   $('jh-list').innerHTML = '<p class="muted">Loading…</p>'; $('jh-detail').classList.add('hidden'); $('jh-list').classList.remove('hidden');
   try {
     await loadLabour();
-    const whole=from==='2024-01-01' && to===today();
-    const [r] = await Promise.all([rpc('clock_admin_data', { p_code: CODE, p_from: mondayOf(from) + 'T00:00:00' + TZ_OFFSET, p_to: addDays(to, 1) + 'T00:00:00' + TZ_OFFSET }), whole?null:allJobHours(true)]);
-    D.jobs = r.jobs; renderJobs();
-    JH = { from, to, jobs: jobCosting(r, { from, to }, LAB, { tech: techName, sub: subName }) };
-    if(whole){ALLJ=new Map(JH.jobs.filter(j=>j.job_id).map(j=>[j.job_id,j]));ALLJ_AT=Date.now()}
+    const whole = from <= '2024-01-01' && to === today();
+    const [r] = await Promise.all([whole ? null : rpc('clock_admin_data', { p_code: CODE, p_from: mondayOf(from) + 'T00:00:00' + TZ_OFFSET, p_to: addDays(to, 1) + 'T00:00:00' + TZ_OFFSET }), allJobHours(true)]);
+    renderJobs();
+    JH = { from, to, jobs: withImported(jobCosting(r || ALLR, { from, to }, LAB, jhNames), from, to) };
   } catch (e) { $('jh-list').innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
   renderJobList();
 }
@@ -1131,14 +1143,15 @@ function renderJobList() {
       ${list.map(j => { const rec = jobRec(j), e = estOf(rec), all = rec ? ALLJ.get(rec.id) : null, v = jobValue(rec), m = matActual(rec);
         const tc = all ? actualLabour(all, jobRate(rec)) + (m || 0) + (e ? e.bucking : 0) + (+((rec.calc || {}).other) || 0) : null;
         return `<tr class="${j.unallocated ? 'un' : 'click'}" data-jh="${JH.jobs.indexOf(j)}">
-        <td class="wrap"><b>${esc(j.job)}</b> ${rec && rec.stock_items && rec.stock_items.length ? '<span class="tag stock" title="Materials in stock in Zoho">📦 in stock</span>' : ''}${e ? '<span class="tag est" title="Cost sheet uploaded">📄 cost sheet</span>' : ''}${soFlag(rec)}${rec && rec.zoho_name && rec.zoho_name !== rec.name ? `<br><small class="muted">${esc(rec.zoho_name)}</small>` : ''}${j.unallocated ? '<br><small class="muted">time that could not be put on a job</small>' : ''}</td>
+        <td class="wrap"><b>${esc(j.job)}</b> ${rec && rec.stock_items && rec.stock_items.length ? '<span class="tag stock" title="Materials in stock in Zoho">📦 in stock</span>' : ''}${e ? '<span class="tag est" title="Cost sheet uploaded">📄 cost sheet</span>' : ''}${j.wiw > 0 ? `<span class="tag wiw" title="${hrs(j.wiw)} h in this period come from When I Work timesheets">🕘 ${j.wiw >= j.hours - 1e-6 ? 'When I Work' : hrs(j.wiw) + ' h When I Work'}</span>` : ''}${soFlag(rec)}${rec && rec.zoho_name && rec.zoho_name !== rec.name ? `<br><small class="muted">${esc(rec.zoho_name)}</small>` : ''}${j.unallocated ? '<br><small class="muted">time that could not be put on a job</small>' : ''}</td>
         <td>${[...j.people.values()].filter(p => p.role === 'Tech').length} tech · ${[...j.people.values()].filter(p => p.role === 'Sub').length} sub<br><small class="muted">${j.days.size} day${j.days.size > 1 ? 's' : ''}</small></td>
         <td class="num"><b>${hrs(j.hours)}</b></td><td class="num ${j.ot > 0 ? 'otc' : ''}">${hrs(j.ot)}</td><td class="num">${money0(cost(j))}</td>
         <td>${e && e.labour_hrs ? `${bar(all ? all.hours : 0, e.labour_hrs)}<br><small class="muted">${hrs(all ? all.hours : 0)} of ${hrs(e.labour_hrs)} h</small>` : '<small class="muted">no cost sheet</small>'}</td>
         <td class="num">${m != null ? money0(m) : '<span class="muted">—</span>'}</td>
         <td class="num">${v != null ? money0(v) : '<span class="muted">—</span>'}</td><td class="num">${v && tc != null ? `<b style="color:${v - tc >= 0 ? 'var(--green)' : '#c0392b'}">${pct((v - tc) / v)}</b>` : '—'}</td><td>${j.unallocated ? '' : '›'}</td></tr>`; }).join('')}</table>`
       : '<p class="muted" style="padding:16px">No job hours in this period.</p>'}</div>
-    <p class="muted">Click a job to upload its cost sheet and compare the estimate with what actually happened. Labour cost uses each person's cost per hour from Staff &amp; Jobs Setup (overtime at 1.5×); anyone without one is costed at the job's cost sheet rate. Overtime is counted per person: hours past ${LAB.ot_week || '—'} h in a week${+LAB.ot_day ? ` or ${LAB.ot_day} h in a day` : ''}. Materials are the job's stock in Zoho unless you enter them.</p>`;
+    <p class="muted">Click a job to upload its cost sheet and compare the estimate with what actually happened. Labour cost uses each person's cost per hour from Staff &amp; Jobs Setup (overtime at 1.5×); anyone without one is costed at the job's cost sheet rate. Overtime is counted per person: hours past ${LAB.ot_week || '—'} h in a week${+LAB.ot_day ? ` or ${LAB.ot_day} h in a day` : ''}. Materials are the job's stock in Zoho unless you enter them.</p>
+    <p class="muted">Hours include When I Work timesheets (imported up to ${WIWMAX ? fmtDate(WIWMAX + 'T17:00:00Z') : '—'}) for time linked to a sales order. When someone also clocked in with Apex Clock on a day, the Apex Clock time is used for that day.${WIWERR ? ` <span class="err">When I Work hours could not be loaded: ${esc(WIWERR)}</span>` : ''}</p>`;
 }
 $('jh-list').addEventListener('click', e => { const tr = e.target.closest('tr.click'); if (tr) openJobDetail(JH.jobs[Number(tr.dataset.jh)]); });
 let PENDING_EST = null;
@@ -1254,7 +1267,7 @@ $('lr-save').onclick = async () => {
   try { LAB = await rpc('clock_admin_labour', { p_code: CODE, p_values: v }); toast('Saved'); $('jh-rates').classList.add('hidden'); loadJobHours(); } catch (e) { toast(e.message); }
 };
 $('jh-csv').onclick = () => JH && download(`job-hours_${JH.from}_${JH.to}.csv`, [['Job', 'Zoho', 'First day', 'Last day', 'Days', 'Regular h', 'Overtime h', 'Total h', 'Labour cost', 'Job value']]
-  .concat(JH.jobs.map(j => { const r = jobRec(j) || {}; return [j.job, r.zoho_name || '', j.first, j.last, j.days.size, j.reg.toFixed(2), j.ot.toFixed(2), j.hours.toFixed(2), j.cost.toFixed(2), jobValue(j) ?? '']; })));
+  .concat(JH.jobs.map(j => { const r = jobRec(j) || {}; return [j.job, r.zoho_name || '', j.first, j.last, j.days.size, j.reg.toFixed(2), j.ot.toFixed(2), j.hours.toFixed(2), j.cost.toFixed(2), jobValue(jobRec(j)) ?? '']; })));
 
 // ---------- schedule (When I Work style week grid) ----------
 const COLORS = [['', 'Auto (by job)'], ['#2e86c1', 'Blue'], ['#5b8c1a', 'Green'], ['#1f3a93', 'Navy'], ['#d35400', 'Orange'], ['#8e44ad', 'Purple'], ['#c0392b', 'Red'], ['#16a085', 'Teal'], ['#7f8c8d', 'Grey']];
