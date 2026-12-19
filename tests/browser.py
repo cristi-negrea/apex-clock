@@ -16,6 +16,7 @@ def handle(route):
  if url.startswith('http://127.0.0.1:'):return route.continue_()
  resp={}
  if url.endswith('clock_plan_templates'):resp=[]
+ if url.endswith('clock_staff_history'):resp=dict(data,entries=[entry],requests=[],labour=dict(ot_week=45,ot_day=0))
  if url.endswith('clock_mobile_sheet'):resp=dict(data,**(t if who=='tech' else s),kind=who,entries=[entry],requests=[],crew=[s],tech_names={'1':t['name']})
  if url.endswith('clock_admin_data') or url.endswith('clock_office_sheet'):resp=data
  if url.endswith('clock_review'):
@@ -42,11 +43,14 @@ with sync_playwright() as p:
    assert page.locator('.daily').first.locator('[data-request]').get_attribute('data-request')==day
    assert page.locator('.daily').last.locator('[data-request]').get_attribute('data-request')==day[:-2]+'01'
    assert '8h 00m' in page.inner_text('#week-total')
-   assert page.locator('[data-week="-1"]').is_hidden()
+   assert 'Regular' in page.inner_text('#week-total') and 'Overtime' in page.inner_text('#week-total')
+   page.click('[data-week="-1"]')
+   page.wait_for_selector('#week-total:has-text("Regular")')
+   page.click('[data-week="1"]')
    page.click('[data-range=week]')
    assert page.locator('.daily').count()==7
   else:
-   assert page.locator('[data-range=month]').is_hidden()
+   assert page.locator('[data-range=month]').is_visible()
   page.locator('.daily').filter(has_text='8h 00m').first.locator('summary').click()
   assert page.evaluate('document.documentElement.scrollWidth')<=390
   page.once('dialog',lambda d:d.accept('Please review my start'))
