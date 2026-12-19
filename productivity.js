@@ -189,7 +189,7 @@ if(typeof document!=='undefined')(()=>{
    rows=(mode==='held'?model.held:alloc).filter(r=>mode==='held'||!r.blocked).sort((a,b)=>a.site.localeCompare(b.site)||b.day.localeCompare(a.day)).map(r=>({search:[r.person,r.site,r.day,r.key,r.company,r.blocked].join(' '),cells:[e(r.person),e(r.day)+'<br>'+e(r.start?.slice(11,19)||'—')+'–'+e(r.end?.slice(11,19)||'—'),e(r.site||'(blank)'),e(r.company),fmt(r.break_min),[r.reg,r.ot,r.double].map(fmt).join(' / '),fmt(h(r)),e(r.blocked||label(r.key)),btn('entry',r.id,'Entry')+' '+(r.site?btn('site',r.site,'All site'): '')+' '+btn('person',r.person,'Person')]}));
   }else if(mode==='material'){
    cols=['SKU / item','Sales orders','Reported qty','FY invoice qty','Reported cost','Issue'];
-   rows=model.materialReview.map(r=>({search:[r.name,r.sku,r.codes.join(' ')].join(' '),cells:[e(r.sku||'')+'<div>'+e(r.name)+'</div>',e(r.codes.join(', ')),fmt(r.qty),fmt(r.invoice_qty),cash(r.cost),e(r.status)]}));
+   rows=model.materialReview.map(r=>({search:[r.name,r.sku,r.codes.join(' ')].join(' '),cells:[e(r.sku||'')+'<div>'+e(r.name)+'</div>',r.codes.map(code=>model.jobs.some(j=>j.key===code&&j.order)?btn('detail',code,code):e(code)).join(' '),fmt(r.qty),fmt(r.invoice_qty),cash(r.cost),e(r.status)]}));
   }else{
    cols=['Invoice','Date','Customer','Value','Issue'];rows=model.invoiceReview.map(v=>({search:v.number+' '+v.name,cells:[e(v.number),e(v.day),e(v.name),cash(v.value),e(v.codes.length?'Multiple / excluded orders':'Missing SO reference')]}));
   }
