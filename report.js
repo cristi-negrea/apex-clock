@@ -191,7 +191,16 @@ function matchJobs(shifts,blocks,techKeyById,schedules=[]) {
       const item={shift:s,job,startMs:cursor,hours:(end-cursor)/36e5,flag:[first&&flag,issue].filter(Boolean).join(' · ')};
       lines.push(item); day.parts.push(item); cursor=end; first=false;
     }
-    const mine=blocks.filter(b=>b.techKey===techKeyById(s.tech_id)&&b.endMs>s.inMs&&b.startMs<s.outMs).sort((a,b)=>a.startMs-b.startMs);
+    let mine=blocks.filter(b=>b.techKey===techKeyById(s.tech_id)&&b.endMs>s.inMs&&b.startMs<s.outMs).sort((a,b)=>a.startMs-b.startMs);
+    // A held assignment overrides the lead's blocks only until the next switch or clock-out.
+    for(const move of s.in?.moves||[]){
+      const at=Math.max(s.inMs,Date.parse(move.at));
+      if(at>=s.outMs)break;
+      const before=mine.filter(b=>b.startMs<at).map(b=>({...b,endMs:Math.min(b.endMs,at)}));
+      const after=move.job_id?[{startMs:at,endMs:s.outMs,job:jobLabel(move.job,move.job_so)}]:
+        blocks.filter(b=>b.techKey===techKeyById(s.tech_id)&&b.endMs>at&&b.startMs<s.outMs).map(b=>({...b,startMs:Math.max(at,b.startMs)})).sort((a,b)=>a.startMs-b.startMs);
+      mine=before.concat(after);
+    }
     for(const b of mine){
       add('— outside tech jobs —',b.startMs,'Unallocated');
       add(b.job,Math.min(s.outMs,b.endMs));
@@ -279,6 +288,7 @@ function jobCosting(data, opts, labour, names) {
     const job = jobLabel(e.job, e.job_so); if (e.job_id) jobIdByLabel.set(job, e.job_id);
     if (e.net != null && e.net > 0) segs.push({ pid: 'tech:' + e.tech_id, role: 'Tech', name: names.tech(e.tech_id), day: e.day, startMs: e.startMs, hours: e.net, job });
   });
+  for(const punch of data.punches)for(const m of punch.moves||[])if(m.job_id)jobIdByLabel.set(jobLabel(m.job,m.job_so),m.job_id);
   matchJobs(buildShifts(data.punches), appBlocks(data.tech_time), id => String(id), data.shifts).forEach(l => {
     if (l.hours == null || l.hours <= 0) return;
     segs.push({ pid: 'sub:' + l.shift.sub_id, role: 'Sub', name: names.sub(l.shift.sub_id), day: l.shift.day, startMs: l.startMs ?? l.shift.inMs, hours: l.hours, job: l.job, tech: names.tech(l.shift.tech_id) });

@@ -61,7 +61,7 @@ async function rpc(fn, args = {}) {
     throw Object.assign(new Error('No connection. Check your signal and try again.'),{retryable:true});
   }
   const body = await res.json().catch(() => null);
-  if (res.status>=500||res.status===408||res.status===429||(!body&&res.ok&&fn==='clock_submit_event')) throw Object.assign(new Error('No confirmation. Try again.'),{retryable:true});
+  if (res.status>=500||res.status===408||res.status===429||(!body&&res.ok&&['clock_submit_event','clock_mobile_sheet'].includes(fn))) throw Object.assign(new Error('No confirmation. Try again.'),{retryable:true});
   if (!res.ok) {
     const code = body && body.message;
     throw new Error(ERRORS[code] || (code ? code : 'Something went wrong. Try again.'));

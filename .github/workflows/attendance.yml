@@ -1,7 +1,7 @@
 name: Attendance checks
 on:
   push:
-    branches: [clock-timesheets-review, 'batch5-*', 'batch6-*']
+    branches: [clock-timesheets-review, 'batch4-*', 'batch5-*', 'batch6-*']
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,3 +18,22 @@ jobs:
       - run: |
           python -m http.server 8034 --bind 127.0.0.1 &
           python tests/browser.py
+  schedule-sql:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: |
+          sudo systemctl start postgresql
+          sudo -u postgres createdb clock_test
+          python - <<'PY' | sudo -u postgres psql clock_test -v ON_ERROR_STOP=1
+          from pathlib import Path
+          for name in ['schedule','mobile']:
+              for line in Path('tests/'+name+'.sql').read_text().splitlines():
+                  if line.startswith(r'\ir '):
+                      print((Path('tests')/line[4:]).read_text())
+                  elif name!='schedule' or line!='rollback;':
+                      print(line)
+          PY
