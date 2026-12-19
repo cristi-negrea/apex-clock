@@ -283,6 +283,7 @@ if(typeof document!=='undefined')(()=>{
   };
   compare('Hours worked',x.budget,x.hours,fmt);
   if(est?.labour!=null&&x.budget)rows[rows.length-1][1]+=' <small class="muted" title="Cost sheet labour ÷ hours">('+cash(est.labour/x.budget)+'/h)</small>';
+  if(x.labour!=null&&x.hours)rows[rows.length-1][2]+=' <small class="muted" title="Actual labour ÷ hours worked">('+cash(x.labour/x.hours)+'/h)</small>';
   compare('Labour cost',est?.labour,x.labour);
   compare('Landed materials',est?.landed,x.material);
   compare('Consumables',est?.bucking,x.consumables);
