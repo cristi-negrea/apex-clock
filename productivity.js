@@ -316,9 +316,11 @@ if(typeof document!=='undefined')(()=>{
    compare('FY costs only',null,x.fyTotal);
    compare('FY invoices less all recorded job costs',null,x.total!=null&&x.revenue!=null?(valueCents(x.revenue)-valueCents(x.total))/100:null);
   }
-  compare('<b>FY profit on recorded costs</b>',null,x.profit);
+  // Cost sheet profit = sheet project total less the sheet costs in the Total cost box.
+  const estProfit=est?.total!=null&&x.estimated!=null?(valueCents(est.total)-valueCents(x.estimated))/100:null;
+  compare('<b>FY profit on recorded costs</b>',estProfit,x.profit,cash,false);
   const pctFmt=v=>v==null?'—':(100*v).toFixed(1)+'%';
-  compare('FY margin',null,x.profit!=null&&x.revenue?x.profit/x.revenue:null,pctFmt,false);
+  compare('FY margin',estProfit!=null&&est.total?estProfit/est.total:null,x.profit!=null&&x.revenue?x.profit/x.revenue:null,pctFmt,false);
   const inputs=[['materials','Landed materials',x.override],['consumables','Consumables',x.inputs.consumables],['other','Other costs',x.inputs.other??j.liveJob?.calc?.other],['progress','Work complete (%)',x.progress]];
   const cards=[['Hours worked',fmt(x.hours)],['Hours remaining',x.est?fmt(x.budget-x.hours):'—'],['Labour budget used',x.budget?pctFmt(x.hours/x.budget):'—'],['Productivity',x.budget&&x.hours&&x.progress!=null?pctFmt(x.budget*x.progress/100/x.hours):'—']];
   const items=Object.values(model.source.materials||{}).filter(v=>v.codes.includes(k));

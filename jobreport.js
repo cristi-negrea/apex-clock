@@ -33,9 +33,10 @@ const JobReport=(()=>{
    row('FY costs only',null,x.fyTotal);
    row('FY invoices less all recorded job costs',null,x.total!=null&&x.revenue!=null?(cents(x.revenue)-cents(x.total))/100:null);
   }
-  row('FY profit on recorded costs',null,x.profit,'money',true,{strong:true});
+  const estProfit=est?.total!=null&&x.estimated!=null?(cents(est.total)-cents(x.estimated))/100:null;
+  row('FY profit on recorded costs',estProfit,x.profit,'money',false,{strong:true});
   const margin=x.profit!=null&&x.revenue?x.profit/x.revenue:null;
-  row('FY margin',null,margin,'pct',false);
+  row('FY margin',estProfit!=null&&est.total?estProfit/est.total:null,margin,'pct',false);
   const delta=x.estimated==null||x.total==null?null:(cents(x.total)-cents(x.estimated))/100;
   const verdict=delta==null?(x.estimated==null?'Cost sheet needed':'Costs incomplete'):delta===0?'On budget':fmtCash(Math.abs(delta))+(delta<0?' under budget':' over budget')+(x.estimated>0?' ('+(Math.abs(delta)*100/x.estimated).toFixed(1)+'%)':'');
   const names=new Map(model.people.map(p=>[p.key,p.name]));
