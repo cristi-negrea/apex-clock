@@ -39,6 +39,14 @@ with sync_playwright() as pw:
  page.goto('http://127.0.0.1:8034/admin.html')
  page.click('[data-tab=productivity]')
  page.wait_for_selector('#fy-content table')
+ def order_ids():return page.locator('[data-open]').evaluate_all('(rows)=>rows.map(row=>row.dataset.open)')
+ assert order_ids()==['SG-11137','SG-13','SG-12']
+ page.click('[data-sort=day]')
+ assert order_ids()==['SG-12','SG-13','SG-11137']
+ page.click('[data-sort=key]')
+ assert order_ids()==['SG-12','SG-13','SG-11137']
+ page.click('[data-sort=day]')
+ assert order_ids()[0]=='SG-11137'
  page.locator('#fy-search').fill('SG-11137')
  assert '$2,369.84' in page.inner_text('#fy-content')
  assert 'Rate required' in page.inner_text('#fy-content')
