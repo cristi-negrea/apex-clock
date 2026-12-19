@@ -143,7 +143,7 @@ if(typeof document!=='undefined')(()=>{
  function recompute(){model=FYProductivity.model(packet,live,labour,todayFY());draw();rates()}
  function pickRows(arr){const q=norm($('fy-search').value);const filtered=arr.filter(x=>!q||norm(x.search).includes(q));const max=Math.max(0,Math.ceil(filtered.length/80)-1);page=Math.min(page,max);$('fy-page-label').textContent=(filtered.length?80*page+1:0)+'–'+Math.min(80*(page+1),filtered.length)+' of '+filtered.length;$('fy-prev').disabled=page===0;$('fy-next').disabled=page===max;return filtered.slice(page*80,page*80+80).map(x=>x.cells)}
  function label(k){const j=model.jobs.find(x=>x.key===k);return j?k+' · '+j.name:k}
- let sortKey='value',direction=-1,visible=[];
+ let sortKey='day',direction=-1,visible=[];
  const columns={key:'Sales order',name:'Customer & work',value:'SO value',revenue:'FY invoiced',hours:'Worked h',budget:'Budget h',material:'Materials',labour:'Labour',total:'Total cost',profit:'FY profit'};
  // Add the amounts shown in the comparison, rounding each category once.
  const sumMoney=(...items)=>items.reduce((n,v)=>n+valueCents(v),0)/100;
@@ -171,7 +171,7 @@ if(typeof document!=='undefined')(()=>{
   const total=material==null||labour==null?null:sumMoney(material,labour,other,consumables);
   const manual=b.overrides||{},value=manual.value?.amount??j.value,revenue=manual.revenue?.amount??j.revenue;
   const profit=total!=null&&revenue!=null?(valueCents(revenue)-valueCents(total))/100:null;
-  return {j,key:j.key,name:j.name,value,revenue,manual,hours:h(j),budget:est?.labour_hrs,material,labour,total,estimated,profit,est,sheet,inputs,override,other,consumables,progress:inputs.progress??calc.pct};
+  return {j,key:j.key,day:/^\d{4}-\d{2}-\d{2}$/.test(j.order.day)?j.order.day:null,name:j.name,value,revenue,manual,hours:h(j),budget:est?.labour_hrs,material,labour,total,estimated,profit,est,sheet,inputs,override,other,consumables,progress:inputs.progress??calc.pct};
  }
  function jobList(){
   const q=norm($('fy-search').value), low=$('fy-min').value, high=$('fy-max').value, filter=$('fy-filter').value;
@@ -182,6 +182,10 @@ if(typeof document!=='undefined')(()=>{
     &&(!filter|| (filter==='carry'?j.order.carry:filter==='current'?!j.order.carry:filter==='missing'?!x.est:filter==='over'?x.budget!=null&&x.hours>x.budget:filter==='rates'?j.missing>0:j.order.status===filter));
   }).sort((a,b)=>{
    const x=a[sortKey],y=b[sortKey];
+   if(sortKey==='day'){
+    if(!x||!y)return Number(!x)-Number(!y);
+    return direction*(x.localeCompare(y)||a.key.localeCompare(b.key,undefined,{numeric:true}));
+   }
    if(x==null||y==null)return (x==null)-(y==null);
    return direction*(typeof x==='string'?x.localeCompare(y,undefined,{numeric:true}):x-y)||a.key.localeCompare(b.key);
   });
@@ -189,7 +193,11 @@ if(typeof document!=='undefined')(()=>{
   $('fy-note').textContent=low&&high&&+low>+high?'Minimum exceeds maximum.':visible.length+' jobs   ·   SO '+cash(sum('value'))+'   ·   FY invoiced '+cash(sum('revenue'))+'   ·   '+fmt(sum('hours'))+' hours   ·   '+visible.filter(x=>x.j.order.carry).length+' carryovers';
   const pageRows=pickRows(visible.map(x=>({search:q,cells:x})));
   const keys=Object.keys(columns);
-  body.innerHTML='<table class="fy-grid"><thead><tr>'+keys.map(k=>'<th aria-sort="'+(sortKey===k?direction>0?'ascending':'descending':'none')+'"><button data-sort="'+k+'">'+columns[k]+(sortKey===k?direction>0?' ↑':' ↓':'')+'</button></th>').join('')+'</tr></thead><tbody>'+pageRows.map(x=>{
+  const sortButton=(k,title)=>'<button data-sort="'+k+'">'+title+(sortKey===k?direction>0?' ↑':' ↓':'')+'</button>';
+  body.innerHTML='<table class="fy-grid"><thead><tr>'+keys.map(k=>{
+   const active=sortKey===k||(k==='key'&&sortKey==='day');
+   return '<th aria-sort="'+(active?direction>0?'ascending':'descending':'none')+'">'+sortButton(k,columns[k])+(k==='key'?'<br>'+sortButton('day','Order date'):'')+'</th>';
+  }).join('')+'</tr></thead><tbody>'+pageRows.map(x=>{
    const j=x.j;
    return '<tr data-open="'+e(x.key)+'">'+keys.map(k=>{
     let cell=cash(x[k]);
@@ -362,7 +370,7 @@ if(typeof document!=='undefined')(()=>{
  root.addEventListener('click',ev=>{
   const row=ev.target.closest('[data-open]');if(row){details(row.dataset.open);return}
   const b=ev.target.closest('button');if(!b)return;
-  if(b.dataset.sort){direction=sortKey===b.dataset.sort?-direction:1;sortKey=b.dataset.sort;page=0;draw()}
+  if(b.dataset.sort){direction=sortKey===b.dataset.sort?-direction:b.dataset.sort==='day'?-1:1;sortKey=b.dataset.sort;page=0;draw()}
   if(b.dataset.fyMode){if(mode!==b.dataset.fyMode)$('fy-search').value='';mode=b.dataset.fyMode;page=0;draw()}
   if(b.dataset.fyAction){if(b.dataset.fyAction==='detail')details(b.dataset.fyKey);else edit(b.dataset.fyAction,b.dataset.fyKey)}
  });
