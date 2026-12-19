@@ -32,4 +32,14 @@ do $$ begin
  assert public.clock_fy_productivity('fixture')->'budgets'->'SG-1'->'sheet'->'sheets'->0->>'used'='true';
  assert not has_table_privilege('anon','apexclock.fy_job_budget','select');
 end $$;
+\ir ../supabase/migrations/202612190003_clock_job_overrides.sql
+do $$ begin
+ insert into apexclock.fy_productivity_source values ('orders','SG-1','{}');
+ assert public.clock_fy_override('wrong','SG-1','{"rate:tech:1":42}') ? 'error';
+ assert public.clock_fy_override('fixture','SG-1','{"value":{"amount":5,"note":" "}}') ? 'error';
+ assert public.clock_fy_override('fixture','SG-1','{"rate:tech:1":-1}') ? 'error';
+ assert public.clock_fy_override('fixture','SG-1','{"rate:tech:1":34.25,"revenue":{"amount":100,"note":"Invoice"}}') ? 'overrides';
+ assert public.clock_fy_override('fixture','SG-1','{"rate:tech:1":null}')->'overrides'='{"revenue":{"amount":100,"note":"Invoice"}}'::jsonb;
+ assert public.clock_fy_productivity('fixture')->'budgets'->'SG-1'->'inputs'->>'other'='20';
+end $$;
 rollback;

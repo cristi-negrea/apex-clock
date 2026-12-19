@@ -12,6 +12,8 @@ const FYProductivity=(()=>{
   const get=(kind,k)=>map.get(kind+'|'+k);
   for(const [role,arr] of [['tech',live.techs||[]],['sub',live.subs||[]]])for(const p of arr)livePeople.set(role+':'+p.id,p.name);
   for(const j of live.jobs||[])liveJobs.set('job:'+j.id,j);
+  const staff=new Map();
+  for(const [role,arr] of [['tech',live.techs||[]],['sub',live.subs||[]]])for(const p of arr)if(p.rate!=null&&p.rate!=='')staff.set(role+':'+p.id,+p.rate);
   const name=p=>livePeople.get(p)||p.replace(/^wiw:/,'');
   function personKey(r){const n=norm(r.person),chosen=get('person',n);if(chosen==='historical')return 'wiw:'+n;if(chosen&&livePeople.has(chosen))return chosen;const matches=[...livePeople].filter(([_,v])=>norm(v)===n);return matches.length===1?matches[0][0]:'wiw:'+n}
   function person(k,n){if(!people.has(k))people.set(k,{key:k,name:n||name(k),reg:0,ot:0,double:0,historical:0,live:0,unallocated:0,missing:0,cost:0});return people.get(k)}
@@ -58,11 +60,13 @@ const FYProductivity=(()=>{
   for(const r of live.punches||[])occupy('sub:'+r.sub_id,r.at,r.at);
   for(const s of buildShifts(live.punches||[]))if(s.inMs&&s.outMs)occupy('sub:'+s.sub_id,s.inMs,s.outMs);
   function add(r,k,p,source){
-   const h=hours(r),rateRec=rate(p,r.day),c=rateRec?h?+r.reg*+rateRec.rate + +r.ot*+rateRec.rate*+rateRec.ot + +(r.double||0)*+rateRec.rate*+rateRec.double_ot:0:0;
+   const dated=rate(p,r.day),base=dated?.rate??staff.get(p),chosen=packet.budgets?.[k]?.overrides?.['rate:'+p]??base;
+   const rateRec=chosen==null?null:{rate:+chosen,ot:dated?.ot??1.5,double_ot:dated?.double_ot??2};
+   const h=hours(r),c=rateRec?h?+r.reg*+rateRec.rate + +r.ot*+rateRec.rate*+rateRec.ot + +(r.double||0)*+rateRec.rate*+rateRec.double_ot:0:0;
    const pr=person(p,r.person); const j=job(k);const missing=rateRec?0:h;
    for(const q of [pr,j]){q.reg+=+r.reg;q.ot+=+r.ot;q.double+=+(r.double||0);q[source]+=h;q.cost+=c;q.missing+=missing}
    if(k==='unallocated'||k==='indirect')pr.unallocated+=h;
-   j.people.set(p,(j.people.get(p)||0)+h);j.rows.push({...r,p,source,key:k,rate:rateRec?.rate??null});
+   j.people.set(p,(j.people.get(p)||0)+h);j.rows.push({...r,p,source,key:k,base:base??null,cost:rateRec?c:null,rate:rateRec?.rate??null});
   }
   const byIdentityDay=new Map();
   for(const [id,r] of Object.entries(hist)){const key=personKey(r)+'|'+r.day; if(!byIdentityDay.has(key))byIdentityDay.set(key,[]);byIdentityDay.get(key).push([id,r])}
@@ -121,8 +125,9 @@ if(typeof document!=='undefined')(()=>{
   const labour=h(j)&&!j.missing?j.cost:null;
   const other=+(inputs.other??calc.other??0),consumables=+(inputs.consumables??0);
   const total=material==null||labour==null?null:material+labour+other+consumables;
-  const profit=total!=null&&j.revenue>0?j.revenue-total:null;
-  return {j,key:j.key,name:j.name,value:j.value,revenue:j.revenue,hours:h(j),budget:est?.labour_hrs,material,labour,total,profit,est,sheet,inputs,override,other,consumables,progress:inputs.progress??calc.pct};
+  const manual=b.overrides||{},value=manual.value?.amount??j.value,revenue=manual.revenue?.amount??j.revenue;
+  const profit=total!=null&&revenue!=null?revenue-total:null;
+  return {j,key:j.key,name:j.name,value,revenue,manual,hours:h(j),budget:est?.labour_hrs,material,labour,total,profit,est,sheet,inputs,override,other,consumables,progress:inputs.progress??calc.pct};
  }
  function jobList(){
   const q=norm($('fy-search').value), low=$('fy-min').value, high=$('fy-max').value, filter=$('fy-filter').value;
@@ -144,6 +149,7 @@ if(typeof document!=='undefined')(()=>{
    const j=x.j;
    return '<tr data-open="'+e(x.key)+'">'+keys.map(k=>{
     let cell=cash(x[k]);
+    if(x.manual[k])cell+='<small class="fy-warn">Manual</small>';
     if(k==='key')cell='<button class="personlink">'+e(x.key)+'</button><small>'+e(j.order.day)+'</small><small>'+e(j.order.ref?.match(/QX[0-9]+/i)?.[0]||'')+'</small>';
     if(k==='name')cell='<div title="'+e(x.name)+'">'+e(x.name)+'</div><small>'+e(j.order.title||j.liveJob?.name||j.order.ref)+'</small><small>'+e([j.order.carry?'Carryover':'',j.order.status.replaceAll('_',' '),j.order.project||j.order.address||j.order.ref].filter(Boolean).join(' · '))+'</small>';
     if(k==='hours')cell=fmt(x.hours);
@@ -220,15 +226,24 @@ if(typeof document!=='undefined')(()=>{
   compare('Consumables',est?.bucking,x.consumables);
   compare('Other direct costs',null,x.other);
   compare('<b>Total cost</b>',estCost,x.total);
-  compare('Sales order value',est?.total,x.value,cash,false);
-  compare('Invoiced this FY',null,x.revenue);
+  compare('Sales order value'+(x.manual.value?' · Manual':''),est?.total,x.value,cash,false);
+  compare('Invoiced this FY'+(x.manual.revenue?' · Manual':''),null,x.revenue);
   compare('<b>FY profit on recorded costs</b>',null,x.profit);
   const pctFmt=v=>v==null?'—':(100*v).toFixed(1)+'%';
-  compare('Margin',null,x.profit!=null?x.profit/x.revenue:null,pctFmt,false);
+  compare('Margin',null,x.profit!=null&&x.revenue?x.profit/x.revenue:null,pctFmt,false);
   const inputs=[['materials','Landed materials',x.override],['consumables','Consumables',x.inputs.consumables],['other','Other costs',x.inputs.other??j.liveJob?.calc?.other],['progress','Work complete (%)',x.progress]];
   const cards=[['Hours worked',fmt(x.hours)],['Hours remaining',x.est?fmt(x.budget-x.hours):'—'],['Labour budget used',x.budget?pctFmt(x.hours/x.budget):'—'],['Productivity',x.budget&&x.hours&&x.progress!=null?pctFmt(x.budget*x.progress/100/x.hours):'—']];
   const items=Object.values(model.source.materials||{}).filter(v=>v.codes.includes(k));
   const invoices=Object.values(model.source.invoices||{}).filter(v=>v.codes.includes(k));
+  const amounts=[['value','Sales order'],['revenue','FY invoiced']];
+  const rateRows=[...j.people].map(([p,v])=>{
+   const person=model.people.find(x=>x.key===p)?.name||p,entries=j.rows.filter(r=>r.p===p);
+   const defaults=[...new Set(entries.map(r=>cash(r.base)))].join(' / ');
+   const key='rate:'+p,amount=x.manual[key];
+   return [e(person),...['reg','ot','double'].map(key=>fmt(entries.reduce((s,r)=>s+Number(r[key]||0),0))),fmt(v),defaults,
+    '<input style="width:96px" aria-label="Job rate for '+e(person)+'" name="'+e(key)+'" type="number" min="0" max="99999.99" step="0.01" placeholder="'+(defaults.includes('/')?'Varies':defaults)+'" value="'+(amount??'')+'">',
+    entries.some(r=>r.cost==null)?'—':cash(entries.reduce((s,r)=>s+r.cost,0))];
+  });
   box.innerHTML='<p>'+e([j.order.day,j.order.project,j.order.address,j.order.ref,j.order.rep,j.order.status.replaceAll('_',' ')].filter(Boolean).join(' · '))+' · KYD</p>'+
    '<p>'+e((j.order.items||[j.order.title]).join(' · '))+'</p>'+
    (j.order.carry?'<p class="fy-warn">Carryover · hours, costs and invoices cover this FY only. The order and cost sheet cover the full job.</p>':'')+
@@ -239,11 +254,36 @@ if(typeof document!=='undefined')(()=>{
    '<p class="fy-warn">'+[j.missing?fmt(j.missing)+' hours need rates':!x.hours?'No hours allocated':'',x.material==null?'Material cost incomplete':x.override!=null?'Manual material cost used':'',j.matIssues?'Check material items below':''].filter(Boolean).join(' · ')+'</p>'+
    '<form class="bar" id="fy-adjust">'+inputs.map(([id,l,v])=>'<label>'+l+'<input type="number" min="0" step="0.01" '+(id==='progress'?'max="100"':'')+' name="'+id+'" value="'+e(v??'')+'" placeholder="'+(id==='materials'?'Automatic':id==='progress'?'0–100':'0.00')+'"></label>').join('')+'<button class="btn pri">Save costs & progress</button></form>'+
    '<p class="muted">Blank consumables and other costs count as zero. Productivity compares hours allowed for work completed with hours used. FY profit uses invoices less recorded costs. Unallocated time and credits can change it.</p>'+
-   '<details open><summary>Employee hours · '+fmt(j.historical)+' imported / '+fmt(j.live)+' live</summary>'+table(['Employee','Regular','OT','Double OT','Hours'],[...j.people].map(([p,v])=>[e(model.people.find(x=>x.key===p)?.name||p),...['reg','ot','double'].map(key=>fmt(j.rows.filter(r=>r.p===p).reduce((s,r)=>s+r[key],0))),fmt(v)]))+'</details>'+
+   '<details open><summary>Employee hours · '+fmt(j.historical)+' imported / '+fmt(j.live)+' live</summary><form id="fy-job-rates">'+
+   table(['Employee','Regular','OT','Double OT','Hours','Default/h','This job/h','Labour'],rateRows)+
+   (rateRows.length?'<div class="bar"><button class="btn pri">Save job rates</button><small>Clear a rate and save to restore the dated FY rate or staff rate. Overtime multipliers still apply.</small></div>':'')+'</form></details>'+
+   '<details '+(x.manual.value||x.manual.revenue?'open':'')+'><summary>Edit sales order &amp; invoice values</summary><p class="muted">Manual amounts replace the imported totals for this job only. Clear an amount and save to restore its import.</p><form id="fy-amounts">'+
+   amounts.map(([key,label])=>'<div class="bar"><label>'+label+' (KYD) · imported '+cash(j[key])+'<input type="number" step="0.01" min="0" name="'+key+'" placeholder="Imported" value="'+(x.manual[key]?.amount??'')+'"></label><label style="flex:1">Note for manual '+label.toLowerCase()+'<input style="width:100%" maxlength="500" name="'+key+'Note" value="'+e(x.manual[key]?.note||'')+'" placeholder="Reason or document reference"></label></div>').join('')+
+   '<button class="btn pri">Save values</button></form></details>'+
    '<details><summary>Time entries ('+j.rows.length+')</summary>'+table(['Date','Employee','Source','Site','Hours','Rate'],j.rows.map(r=>[e(r.day),e(r.person),e(r.source),e(r.site)+(r.source==='live'?' '+btn('site',r.site,'Map site'):''),fmt(h(r)),cash(r.rate)]))+'</details>'+
    '<details><summary>Materials ('+items.length+')</summary>'+table(['SKU','Description','Status','Reported cost'],items.map(v=>[e(v.sku),e(v.name),e(v.status),cash(v.cost)]))+'</details>'+
    '<details><summary>Invoices ('+invoices.length+')</summary>'+table(['Number','Date','Status','Total'],invoices.map(v=>[e(v.number),e(v.day),e(v.status),cash(v.value)]))+'</details><div id="fy-error" role="alert"></div>';
   if(!modal.open)modal.showModal();modal.scrollTop=0;
+  async function update(ev){
+   ev.preventDefault();
+   const form=ev.target,b=ev.submitter,changes={};
+   for(const [key,v] of new FormData(form)){
+    if(key.endsWith('Note'))continue;
+    const note=form.elements.namedItem(key+'Note');
+    if(note&&v!==''&&!note.value.trim()){note.setCustomValidity('Enter a note for this amount.');note.oninput=()=>note.setCustomValidity('');note.reportValidity();note.setCustomValidity('');return}
+    const next=v===''?null:note?{amount:+v,note:note.value.trim()}:+v;
+    if(next!== (x.manual[key]??null))changes[key]=next;
+   }
+   if(!Object.keys(changes).length)return;
+   b.disabled=true;
+   try{
+    const result=await rpc('clock_fy_override',{p_code:CODE,p_job:k,p_changes:changes});
+    ((packet.budgets??={})[k]??={}).overrides=result.overrides;
+    recompute();if(modal.open&&box.contains(b))details(k);toast('Saved for '+k);
+   }catch(err){b.disabled=false;toast(err.message,5000)}
+  }
+  $('fy-job-rates').onsubmit=update;
+  $('fy-amounts').onsubmit=update;
   async function persist(data,b){
    b.disabled=true;
    try{
@@ -289,7 +329,7 @@ if(typeof document!=='undefined')(()=>{
  $('fy-reset').onclick=()=>{for(const id of ['fy-min','fy-max','fy-filter','fy-search'])$(id).value='';page=0;draw()};
  $('fy-export').onclick=()=>{
   const keys=Object.keys(columns);
-  download('apex-jobs-kyd.csv',[Object.values(columns),...visible.map(x=>keys.map(k=>typeof x[k]==='string'&&/^[=+@-]/.test(x[k])?"'"+x[k]:typeof x[k]==='number'?x[k].toFixed(2):x[k]))]);
+  download('apex-jobs-kyd.csv',[[...Object.values(columns),'Manual SO note','Manual invoice note'],...visible.map(x=>[...keys.map(k=>typeof x[k]==='string'&&/^[=+@-]/.test(x[k])?"'"+x[k]:typeof x[k]==='number'?x[k].toFixed(2):x[k]),...['value','revenue'].map(k=>x.manual[k]?'Manual - '+x.manual[k].note:'')])]);
  };
  $('fy-rate-save').onclick=async()=>{
   const b=$('fy-rate-save'),p=$('fy-rate-person').value,d=$('fy-rate-date').value,r=$('fy-rate-value').value,o=$('fy-rate-ot').value,t=$('fy-rate-double').value;

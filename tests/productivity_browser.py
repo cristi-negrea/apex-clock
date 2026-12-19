@@ -16,6 +16,13 @@ def handle(route):
  if url.endswith(('clock_office_sheet','clock_admin_data')):resp=data
  if url.endswith('clock_admin_labour'):resp={'ot_day':8,'ot_week':40}
  if url.endswith('clock_fy_productivity'):resp=packet
+ if url.endswith('clock_fy_override'):
+  a=route.request.post_data_json
+  overrides=packet.setdefault('budgets',{}).setdefault(a['p_job'],{}).setdefault('overrides',{})
+  for k,v in a['p_changes'].items():
+   if v is None:overrides.pop(k,None)
+   else:overrides[k]=v
+  resp={'overrides':overrides}
  if url.endswith('clock_fy_productivity_edit'):
   a=route.request.post_data_json
   if a['p_kind']=='rate':packet['rates'].append(dict(person=a['p_key'],**a['p_value']))
@@ -45,6 +52,27 @@ with sync_playwright() as pw:
  page.fill('#fy-search','screens')
  page.click('[data-open="SG-11137"] td:nth-child(2)')
  assert 'Synthetic screens' in page.inner_text('#fy-detail')
+ rate='#fy-job-rates input'
+ page.fill(rate,'32.50')
+ page.click('#fy-job-rates button')
+ page.wait_for_selector('#fy-job-rates td:text("$308.75")',timeout=5000)
+ page.fill(rate,'')
+ page.click('#fy-job-rates button')
+ page.wait_for_selector('#fy-job-rates td:text("$95.00")',timeout=5000)
+ page.click('summary:text("Edit sales order")')
+ page.fill('#fy-amounts [name=value]','8200')
+ page.fill('#fy-amounts [name=revenue]','7000')
+ page.click('#fy-amounts button')
+ assert not packet['budgets']['SG-11137']['overrides']
+ page.fill('#fy-amounts [name=valueNote]','Revised quote')
+ page.fill('#fy-amounts [name=revenueNote]','Invoice test')
+ page.click('#fy-amounts button')
+ page.wait_for_selector('#fy-detail td:text("$4,535.16")',timeout=5000)
+ assert 'Manual' in page.inner_text('#fy-detail')
+ page.fill('#fy-amounts [name=value]','')
+ page.fill('#fy-amounts [name=revenue]','')
+ page.click('#fy-amounts button')
+ page.wait_for_selector('#fy-detail td:text("$5,182.16")',timeout=5000)
  import openpyxl,io
  wb=openpyxl.Workbook()
  for row in [['Final material cost',1500],['Landed KYD',2500],['Labour',420,None,12],['Bucking',30],['Project total',7650]]:wb.active.append(row)
