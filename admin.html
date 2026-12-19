@@ -169,6 +169,10 @@ nav button.on{color:var(--navy);background:white}
 #fy-filterbar input[type=number]{width:120px;height:36px}
 #fy-modes .on{color:white;background:var(--navy)}
 #fy-content{padding:0;max-height:65vh}
+.fy-cost-total{display:grid;grid-template-columns:1.5fr 1fr 1fr 1.2fr;align-items:center;gap:12px;padding:14px;background:#edf5fb;border-top:2px solid #b9d4e7;color:#15344e;font-size:15px;font-variant-numeric:tabular-nums;text-align:right;position:sticky;left:0}
+.fy-cost-total div:first-child{text-align:left}
+.fy-cost-total small{display:block;font-size:12px;color:#49657c;margin:2px 0}
+@media(max-width:720px){.fy-cost-total{grid-template-columns:1fr 1fr;font-size:14px}.fy-cost-total div:nth-child(odd){text-align:left}}
 .fy-grid{font-size:13px;font-variant-numeric:tabular-nums}
 .fy-grid :is(th,td),#fy-detail td{vertical-align:middle;padding:8px}
 .fy-grid :is(th,td):nth-child(n+3),#fy-detail :is(th,td):not(:first-child){text-align:right}
