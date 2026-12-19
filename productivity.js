@@ -126,7 +126,7 @@ const FYProductivity=(()=>{
 })();
 if(typeof module!=='undefined')module.exports=FYProductivity;
 if(typeof document!=='undefined')(()=>{
- let packet,live,labour,model,pending,mode='jobs',page=0;
+ let packet,live,labour,model,pending,mode='jobs',page=0,detailKey=null;
  const root=$('t-productivity'), body=$('fy-content'), status=$('fy-status');
  const fmt=n=>n==null?'—':Number(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
  const cash=n=>n==null?'—':'$'+fmt(n);
@@ -275,6 +275,7 @@ if(typeof document!=='undefined')(()=>{
  }
  function details(k){
   const j=model.jobs.find(x=>x.key===k);if(!j)return;
+  detailKey=k;
   const x=metrics(j),est=x.est,box=$('fy-detail-body'),modal=$('fy-detail');
   $('fy-detail-title').textContent=label(k);
   const rows=[],compare=(title,a,b,unit=cash,lower=true)=>{
@@ -380,6 +381,12 @@ if(typeof document!=='undefined')(()=>{
    }catch(err){preview.textContent=err.message}
   };
  }
+ // Per-job productivity report downloads, built from the same figures as the job dialog.
+ for(const [id,kind] of [['fy-report-xlsx','xlsx'],['fy-report-pdf','pdf']])$(id).onclick=()=>{
+  const j=model?.jobs.find(x=>x.key===detailKey);if(!j)return;
+  try{const report=JobReport.build(metrics(j),model);JobReport.save(JobReport[kind](report),JobReport.fileName(report,kind));toast((kind==='pdf'?'PDF':'Excel')+' report downloaded')}
+  catch(err){toast('Export failed: '+err.message,5000)}
+ };
  $('fy-detail').addEventListener('click',ev=>{const b=ev.target.closest('[data-fy-action]');if(b){ev.preventDefault();$('fy-detail').close();edit(b.dataset.fyAction,b.dataset.fyKey)}});
  root.addEventListener('click',ev=>{
   const row=ev.target.closest('[data-open]');if(row){details(row.dataset.open);return}
