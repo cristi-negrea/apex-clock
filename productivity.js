@@ -33,7 +33,7 @@ const FYProductivity=(()=>{
   }
   function allocation(k,r){const m=get('entry',k)||get('site',norm(r.site));return m&&valid(m)?m:resolve(r.site,r.codes,r.ap)}
   for(const [id,v] of Object.entries(invoices)){
-   if(v.codes.length===1&&valid(v.codes[0])){const j=job(v.codes[0]);j.revenue=(j.revenue??0)+Number(v.value)}
+   if(v.codes.length===1&&valid(v.codes[0])&&+v.value!==0){const j=job(v.codes[0]);j.revenue=(j.revenue??0)+Number(v.value)}
    else if(+v.value!==0)invoiceReview.push(v);
   }
   for(const [id,v] of Object.entries(mats)){
@@ -73,10 +73,11 @@ const FYProductivity=(()=>{
    const blocked=(r.conflict||aliasConflict)?'Invalid or overlapping source entry':(r.company==='G-Tech'||(r.company==='No Schedule'&&!(get('entry',id)&&k!=='unallocated')))?'Separate company / no schedule':occupied.has(p+'|'+r.day)?'Live clock exists on this day':(!get('person',norm(r.person))&&[...livePeople].filter(([_,n])=>norm(n)===norm(r.person)).length>1)?'Ambiguous employee identity':'';
    const row={...r,id,p,key:k,blocked};allocations.push(row);person(p,r.person);
    if(blocked){held.push(row);continue}
-   add(r,k,p,'historical');
+   if(!orders[k]&&k!=='indirect'){row.key='unallocated'}
+   add(r,row.key,p,'historical');
   }
   for(const j of jobCosting(live,{from:start,to:asOf},labour,{tech:id=>name('tech:'+id),sub:id=>name('sub:'+id)})){
-   const mapped=get('site',norm(j.job));const k=mapped&&valid(mapped)?mapped:resolve(j.job,refs(j.job),refs(j.job,'AP'),j.job_id);
+   const mapped=get('site',norm(j.job));const resolved=mapped&&valid(mapped)?mapped:resolve(j.job,refs(j.job),refs(j.job,'AP'),j.job_id);const k=orders[resolved]||resolved==='indirect'?resolved:'unallocated';
    for(const s of j.segs)add({day:s.day,person:s.name,reg:s.reg,ot:s.ot,double:0,site:j.job},k,s.pid,'live');
   }
   return {jobs:[...jobs.values()],people:[...people.values()],allocations,held,materialReview,invoiceReview,livePeople,liveJobs,rate,source:src};
@@ -110,6 +111,49 @@ if(typeof document!=='undefined')(()=>{
  function recompute(){model=FYProductivity.model(packet,live,labour,todayFY());draw();rates()}
  function pickRows(arr){const q=norm($('fy-search').value);const filtered=arr.filter(x=>!q||norm(x.search).includes(q));const max=Math.max(0,Math.ceil(filtered.length/80)-1);page=Math.min(page,max);$('fy-page-label').textContent=(filtered.length?80*page+1:0)+'–'+Math.min(80*(page+1),filtered.length)+' of '+filtered.length;$('fy-prev').disabled=page===0;$('fy-next').disabled=page===max;return filtered.slice(page*80,page*80+80).map(x=>x.cells)}
  function label(k){const j=model.jobs.find(x=>x.key===k);return j?k+' · '+j.name:k}
+ let sortKey='value',direction=-1,visible=[];
+ const columns={key:'Sales order',name:'Customer & work',value:'SO value',revenue:'FY invoiced',hours:'Worked h',budget:'Budget h',material:'Materials',labour:'Labour',total:'Total cost',profit:'FY profit'};
+ function metrics(j){
+  const b=packet.budgets?.[j.key]||{}, sheet=b.sheet||j.liveJob?.estimate;
+  const est=sheet?.sheets?.some(s=>s.used)?estimateTotals(sheet.sheets):null;
+  const inputs=b.inputs||{}, calc=j.liveJob?.calc||{};
+  const override=inputs.materials??calc.materials, material=override!=null?+override:j.matIssues?null:j.material;
+  const labour=h(j)&&!j.missing?j.cost:null;
+  const other=+(inputs.other??calc.other??0),consumables=+(inputs.consumables??0);
+  const total=material==null||labour==null?null:material+labour+other+consumables;
+  const profit=total!=null&&j.revenue>0?j.revenue-total:null;
+  return {j,key:j.key,name:j.name,value:j.value,revenue:j.revenue,hours:h(j),budget:est?.labour_hrs,material,labour,total,profit,est,sheet,inputs,override,other,consumables,progress:inputs.progress??calc.pct};
+ }
+ function jobList(){
+  const q=norm($('fy-search').value), low=$('fy-min').value, high=$('fy-max').value, filter=$('fy-filter').value;
+  visible=model.jobs.filter(j=>j.order&&(!j.order.carry||j.revenue>0)).map(metrics).filter(x=>{
+   const j=x.j;
+   return (!q||norm([x.key,x.name,j.order.ref,j.order.title,j.order.project,j.order.address,j.order.rep,...(j.order.items||[]),...Object.values(model.source.invoices||{}).filter(v=>v.codes.includes(j.key)).map(v=>v.number),j.liveJob?.name,j.order.status,...j.rows.map(r=>r.site)].join(' ')).includes(q))
+    &&(!low||x.value>=+low)&&(!high||x.value<=+high)
+    &&(!filter|| (filter==='carry'?j.order.carry:filter==='current'?!j.order.carry:filter==='missing'?!x.est:filter==='over'?x.budget!=null&&x.hours>x.budget:filter==='rates'?j.missing>0:j.order.status===filter));
+  }).sort((a,b)=>{
+   const x=a[sortKey],y=b[sortKey];
+   if(x==null||y==null)return (x==null)-(y==null);
+   return direction*(typeof x==='string'?x.localeCompare(y,undefined,{numeric:true}):x-y)||a.key.localeCompare(b.key);
+  });
+  const sum=k=>visible.reduce((n,x)=>n+(x[k]||0),0);
+  $('fy-note').textContent=low&&high&&+low>+high?'Minimum exceeds maximum.':visible.length+' jobs   ·   SO '+cash(sum('value'))+'   ·   FY invoiced '+cash(sum('revenue'))+'   ·   '+fmt(sum('hours'))+' hours   ·   '+visible.filter(x=>x.j.order.carry).length+' carryovers';
+  const pageRows=pickRows(visible.map(x=>({search:q,cells:x})));
+  const keys=Object.keys(columns);
+  body.innerHTML='<table class="fy-grid"><thead><tr>'+keys.map(k=>'<th aria-sort="'+(sortKey===k?direction>0?'ascending':'descending':'none')+'"><button data-sort="'+k+'">'+columns[k]+(sortKey===k?direction>0?' ↑':' ↓':'')+'</button></th>').join('')+'</tr></thead><tbody>'+pageRows.map(x=>{
+   const j=x.j;
+   return '<tr data-open="'+e(x.key)+'">'+keys.map(k=>{
+    let cell=cash(x[k]);
+    if(k==='key')cell='<button class="personlink">'+e(x.key)+'</button><small>'+e(j.order.day)+'</small><small>'+e(j.order.ref?.match(/QX[0-9]+/i)?.[0]||'')+'</small>';
+    if(k==='name')cell='<div title="'+e(x.name)+'">'+e(x.name)+'</div><small>'+e(j.order.title||j.liveJob?.name||j.order.ref)+'</small><small>'+e([j.order.carry?'Carryover':'',j.order.status.replaceAll('_',' '),j.order.project||j.order.address||j.order.ref].filter(Boolean).join(' · '))+'</small>';
+    if(k==='hours')cell=fmt(x.hours);
+    if(k==='budget')cell=x.est?fmt(x.budget):'<span class="fy-link">Add sheet</span>';
+    if(k==='labour'&&j.missing)cell='<small class="fy-warn">Rate required</small>';
+    if(k==='material'&&x.material==null&&j.matIssues)cell='<small class="fy-warn">Review</small>';
+    return '<td class="'+(k==='hours'&&x.budget!=null&&x.hours>x.budget||k==='profit'&&x.profit<0?'fy-warn':'')+'">'+cell+'</td>';
+   }).join('')+'</tr>';
+  }).join('')+'</tbody></table>'+(!visible.length?'<p style="padding:12px">No jobs match these filters.</p>':'');
+ }
  function draw(){
   if(!model)return;
   const jobs=model.jobs, people=model.people, alloc=model.allocations;
@@ -120,14 +164,12 @@ if(typeof document!=='undefined')(()=>{
   $('fy-modes').querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.fyMode===mode));
   let cols,rows;
   const rateGap=x=>x.missing>0?(x.missing>=h(x)-1e-6?'—':cash(x.cost))+' <span class="flag">Rate required · '+fmt(x.missing)+'h</span>':h(x)>0?cash(x.cost):'—';
-  function profit(j){
-   if(j.revenue==null||j.material==null||j.matIssues||j.missing>0||!h(j))return 'Incomplete';
-   return cash(j.revenue-j.material-j.cost)+(j.revenue>0?' ('+((j.revenue-j.material-j.cost)/j.revenue*100).toFixed(1)+'%)':'');
-  }
-  if(mode==='jobs'){
-   cols=['Job / sales order','Status','SO value','Invoiced','Matched materials','Historical h','Live h','Total h','Known labour cost','Recorded margin*'];
-   rows=jobs.sort((a,b)=>(b.order?.day||'').localeCompare(a.order?.day||'')||h(b)-h(a)).map(j=>({search:j.key+' '+j.name+' '+(j.order?.ref||'')+' '+(j.order?.status||''),cells:[btn('detail',j.key,j.key)+'<div>'+e(j.name)+'</div>',e(j.key==='unallocated'||j.key==='indirect'?'Non-job hours':j.order?.status||'Order not in export'),cash(j.value),cash(j.revenue),cash(j.material)+(j.matIssues?' <span class="flag">Review '+j.matIssues+'</span>':j.material==null?' <span class="flag">Missing</span>':''),fmt(j.historical),fmt(j.live),fmt(h(j)),rateGap(j),profit(j)]}));
-  }else if(mode==='people'){
+  $('fy-kpis').classList.toggle('hidden',mode==='jobs');
+  $('fy-filterbar').querySelectorAll('label').forEach(el=>el.hidden=mode!=='jobs');
+  $('fy-filterbar').querySelectorAll('label').forEach(el=>el.style.display=mode==='jobs'?'grid':'none');
+  $('fy-export').classList.toggle('hidden',mode!=='jobs');
+  if(mode==='jobs')return jobList();
+  if(mode==='people'){
    cols=['Employee','Regular h','OT h','Double OT h','Historical h','Live h','Total h','Indirect / unallocated h','Labour cost'];
    rows=people.sort((a,b)=>a.name.localeCompare(b.name)).map(p=>({search:p.name,cells:[e(p.name),fmt(p.reg),fmt(p.ot),fmt(p.double),fmt(p.historical),fmt(p.live),fmt(h(p)),fmt(p.unallocated),rateGap(p)]}));
   }else if(mode==='allocation'||mode==='held'){
@@ -140,7 +182,7 @@ if(typeof document!=='undefined')(()=>{
    cols=['Invoice','Date','Customer','Value','Issue'];rows=model.invoiceReview.map(v=>({search:v.number+' '+v.name,cells:[e(v.number),e(v.day),e(v.name),cash(v.value),e(v.codes.length?'Multiple / excluded orders':'Missing SO reference')]}));
   }
   body.innerHTML=table(cols,pickRows(rows));
-  $('fy-note').textContent=mode==='jobs'?'* Recorded margin = FY invoiced revenue − matched landed materials − costed hours. Other costs, credits, prior-year work and unallocated time may still change the result. Missing inputs stay incomplete.':mode==='held'?'Held records are retained but excluded from combined hours. G-Tech stays separate. Assign a No Schedule entry explicitly to include it in Apex hours. Live punches take precedence for the entire matched person/day.':mode==='allocation'?'Site mapping applies to all matching historical and live site labels. Use Entry to override one historical record. Recorded breaks and overtime are retained.':mode==='material'?'Only single-SG zero-value products with matching FY invoice quantities and references contribute matched costs. Unverified rows are held for review.':mode==='people'?'Totals exclude held records. Hourly rates are effective-dated in Settings → FY productivity rates.':'Nonzero invoices without one valid sales order are not included in job revenue.';
+  $('fy-note').textContent=mode==='held'?'Held records are retained but excluded from combined hours. G-Tech stays separate. Assign a No Schedule entry explicitly to include it in Apex hours. Live punches take precedence for the entire matched person/day.':mode==='allocation'?'Site mapping applies to all matching historical and live site labels. Use Entry to override one historical record. Recorded breaks and overtime are retained.':mode==='material'?'Only single-SG zero-value products with matching FY invoice quantities and references contribute matched costs. Unverified rows are held for review.':mode==='people'?'Totals exclude held records. Hourly rates are effective-dated in Settings → FY productivity rates.':'Nonzero invoices without one valid sales order are not included in job revenue.';
  }
  function options(arr,chosen){return arr.map(([v,l])=>'<option value="'+e(v)+'" '+(chosen===v?'selected':'')+'>'+e(l)+'</option>').join('')}
  function rates(){
@@ -158,28 +200,97 @@ if(typeof document!=='undefined')(()=>{
   const modal=$('fy-dialog'), title=$('fy-dialog-title'), select=$('fy-map-value');
   const target=(packet.mappings||[]).find(m=>m.kind===kind&&m.source_key===(kind==='entry'?key:norm(key)))?.target||'';
   title.textContent=kind==='person'?'Link employee · '+key:kind==='entry'?'Allocate historical entry':'Map all site entries · '+key;
-  const opts=kind==='person'?[['','Auto by exact name'],['historical','Historical only'],...[...model.livePeople].map(([k,n])=>[k,n])]:[['','Auto match'],['unallocated','Unallocated'],['indirect','Indirect activity'],...model.jobs.filter(j=>j.key!=='unallocated'&&j.key!=='indirect'&&/^SG-/.test(j.key)).map(j=>[j.key,label(j.key)]),...[...model.liveJobs].filter(([_,j])=>!['void','draft'].includes(model.source.orders?.[j.zoho_number]?.status)).map(([k,j])=>[j.zoho_number||k,(j.zoho_number||k)+' · '+j.name])];
+  const opts=kind==='person'?[['','Auto by exact name'],['historical','Historical only'],...[...model.livePeople].map(([k,n])=>[k,n])]:[['','Auto match'],['unallocated','Unallocated'],['indirect','Indirect activity'],...model.jobs.filter(j=>j.order).map(j=>[j.key,label(j.key)+' · '+(j.order.title||'')])];
   select.innerHTML=options([...new Map(opts)],target);
   $('fy-map-save').onclick=async()=>{const b=$('fy-map-save');b.disabled=true;try{await save(kind,kind==='entry'?key:norm(key),{target:select.value});modal.close()}catch(err){toast(err.message,5000)}finally{b.disabled=false}};
   modal.showModal();
  }
  function details(k){
   const j=model.jobs.find(x=>x.key===k);if(!j)return;
+  const x=metrics(j),est=x.est,box=$('fy-detail-body'),modal=$('fy-detail');
   $('fy-detail-title').textContent=label(k);
-  $('fy-detail-body').innerHTML=table(['Employee','Hours'],[...j.people].map(([p,v])=>[e(model.people.find(x=>x.key===p)?.name||p),fmt(v)]))+table(['Date','Person','Source','Site','Regular','OT','Double OT','Rate'],j.rows.map(r=>[e(r.day),e(r.person),e(r.source),e(r.site)+(r.source==='live'?' '+btn('site',r.site,'Map site'):'') ,fmt(r.reg),fmt(r.ot),fmt(r.double),cash(r.rate)]));
-  $('fy-detail').showModal();
+  const rows=[],compare=(title,a,b,unit=cash,lower=true)=>{
+   const diff=a==null||b==null?null:b-a;
+   rows.push([title,unit(a),unit(b),diff==null?'—':'<span style="color:'+(!diff?'inherit':(diff>0)===lower?'#ad4527':'#137452')+'">'+(diff>0?'+':'')+unit(diff)+'</span>']);
+  };
+  const estCost=est?est.landed+est.labour+est.bucking:null;
+  compare('Hours worked',x.budget,x.hours,fmt);
+  compare('Labour cost',est?.labour,x.labour);
+  compare('Landed materials',est?.landed,x.material);
+  compare('Consumables',est?.bucking,x.consumables);
+  compare('Other direct costs',null,x.other);
+  compare('<b>Total cost</b>',estCost,x.total);
+  compare('Sales order value',est?.total,x.value,cash,false);
+  compare('Invoiced this FY',null,x.revenue);
+  compare('<b>FY profit on recorded costs</b>',null,x.profit);
+  const pctFmt=v=>v==null?'—':(100*v).toFixed(1)+'%';
+  compare('Margin',null,x.profit!=null?x.profit/x.revenue:null,pctFmt,false);
+  const inputs=[['materials','Landed materials',x.override],['consumables','Consumables',x.inputs.consumables],['other','Other costs',x.inputs.other??j.liveJob?.calc?.other],['progress','Work complete (%)',x.progress]];
+  const cards=[['Hours worked',fmt(x.hours)],['Hours remaining',x.est?fmt(x.budget-x.hours):'—'],['Labour budget used',x.budget?pctFmt(x.hours/x.budget):'—'],['Productivity',x.budget&&x.hours&&x.progress!=null?pctFmt(x.budget*x.progress/100/x.hours):'—']];
+  const items=Object.values(model.source.materials||{}).filter(v=>v.codes.includes(k));
+  const invoices=Object.values(model.source.invoices||{}).filter(v=>v.codes.includes(k));
+  box.innerHTML='<p>'+e([j.order.day,j.order.project,j.order.address,j.order.ref,j.order.rep,j.order.status.replaceAll('_',' ')].filter(Boolean).join(' · '))+' · KYD</p>'+
+   '<p>'+e((j.order.items||[j.order.title]).join(' · '))+'</p>'+
+   (j.order.carry?'<p class="fy-warn">Carryover · hours, costs and invoices cover this FY only. The order and cost sheet cover the full job.</p>':'')+
+   '<div class="kpis">'+cards.map(([l,v])=>'<div class="kpi"><small>'+l+'</small><div class="v">'+v+'</div></div>').join('')+'</div>'+
+   '<div class="fy-sheet"><b>'+e(x.sheet?.file||'No cost sheet')+'</b> <label class="fy-link">'+(x.sheet?'Replace':'Upload')+' cost sheet (.xlsx)<input id="fy-file" type="file" accept=".xlsx"></label><div id="fy-preview"></div></div>'+
+   (est&&valueCents(est.total)!==valueCents(x.value)?'<p class="fy-warn">Sales order differs from the cost sheet by '+cash(x.value-est.total)+'.</p>':'')+
+   table(['Job comparison','Cost sheet','Actual so far','Difference'],rows)+
+   '<p class="fy-warn">'+[j.missing?fmt(j.missing)+' hours need rates':!x.hours?'No hours allocated':'',x.material==null?'Material cost incomplete':x.override!=null?'Manual material cost used':'',j.matIssues?'Check material items below':''].filter(Boolean).join(' · ')+'</p>'+
+   '<form class="bar" id="fy-adjust">'+inputs.map(([id,l,v])=>'<label>'+l+'<input type="number" min="0" step="0.01" '+(id==='progress'?'max="100"':'')+' name="'+id+'" value="'+e(v??'')+'" placeholder="'+(id==='materials'?'Automatic':id==='progress'?'0–100':'0.00')+'"></label>').join('')+'<button class="btn pri">Save costs & progress</button></form>'+
+   '<p class="muted">Blank consumables and other costs count as zero. Productivity compares hours allowed for work completed with hours used. FY profit uses invoices less recorded costs. Unallocated time and credits can change it.</p>'+
+   '<details open><summary>Employee hours · '+fmt(j.historical)+' imported / '+fmt(j.live)+' live</summary>'+table(['Employee','Regular','OT','Double OT','Hours'],[...j.people].map(([p,v])=>[e(model.people.find(x=>x.key===p)?.name||p),...['reg','ot','double'].map(key=>fmt(j.rows.filter(r=>r.p===p).reduce((s,r)=>s+r[key],0))),fmt(v)]))+'</details>'+
+   '<details><summary>Time entries ('+j.rows.length+')</summary>'+table(['Date','Employee','Source','Site','Hours','Rate'],j.rows.map(r=>[e(r.day),e(r.person),e(r.source),e(r.site)+(r.source==='live'?' '+btn('site',r.site,'Map site'):''),fmt(h(r)),cash(r.rate)]))+'</details>'+
+   '<details><summary>Materials ('+items.length+')</summary>'+table(['SKU','Description','Status','Reported cost'],items.map(v=>[e(v.sku),e(v.name),e(v.status),cash(v.cost)]))+'</details>'+
+   '<details><summary>Invoices ('+invoices.length+')</summary>'+table(['Number','Date','Status','Total'],invoices.map(v=>[e(v.number),e(v.day),e(v.status),cash(v.value)]))+'</details><div id="fy-error" role="alert"></div>';
+  if(!modal.open)modal.showModal();modal.scrollTop=0;
+  async function persist(data,b){
+   b.disabled=true;
+   try{
+    await rpc('clock_fy_budget',{p_code:CODE,p_job:k,p_data:data});
+    const budget=(packet.budgets??={})[k]??={};
+    if(data.sheets)budget.sheet=data;else budget.inputs=data;
+    draw();if(modal.open&&box.contains(b))details(k);
+   }catch(err){if(box.contains(b))$('fy-error').textContent=err.message;b.disabled=false}
+  }
+  $('fy-adjust').onsubmit=ev=>{ev.preventDefault();persist(Object.fromEntries([...new FormData(ev.target)].map(([key,v])=>[key,v===''?null:+v])),ev.submitter)};
+  $('fy-file').onchange=async ev=>{
+   const f=ev.target.files[0],preview=$('fy-preview');preview.textContent='Reading workbook…';if(!f)return;
+   try{
+    const raw=await readXlsx(await f.arrayBuffer()),sheets=parseCostSheet(raw,f.name);
+    if(!sheets.length)throw Error('Choose an Apex workbook with Landed KYD and Project Total rows.');
+    for(const sh of sheets){
+     const cells=raw.find(r=>r.name===sh.name).cells;
+     const missing=Object.entries(cells).some(([ref,v])=>/^A\d+$/.test(ref)&&/^(landed|project total|labou?r$|bucking)/i.test(String(v).trim())&&(!Number.isFinite(cells['B'+ref.slice(1)])||(/^labou?r$/i.test(String(v).trim())&&!Number.isFinite(cells['D'+ref.slice(1)]))));
+     if(missing){sh.invalid=true;sh.used=false}
+    }
+    preview.innerHTML=sheets.map((s,i)=>'<label><input type="checkbox" value="'+i+'" '+(s.used?'checked':'')+(s.invalid?' disabled':'')+'> '+e(s.name)+' · '+fmt(s.labour_hrs)+' h · '+cash(s.landed)+' landed · '+cash(s.total)+(s.invalid?' · Recalculate and save in Excel':'')+'</label>').join('')+'<button class="btn pri" type="button">Save selected sheets</button>';
+    preview.querySelector('button').onclick=ev=>{
+     preview.querySelectorAll('input').forEach(c=>sheets[c.value].used=c.checked&&!c.disabled);
+     if(!sheets.some(s=>s.used)){preview.insertAdjacentHTML('beforeend','<p>Select a valid sheet.</p>');return}
+     persist({file:f.name,uploaded:new Date().toISOString(),sheets},ev.target);
+    };
+   }catch(err){preview.textContent=err.message}
+  };
  }
  $('fy-detail').addEventListener('click',ev=>{const b=ev.target.closest('[data-fy-action]');if(b){ev.preventDefault();$('fy-detail').close();edit(b.dataset.fyAction,b.dataset.fyKey)}});
  root.addEventListener('click',ev=>{
+  const row=ev.target.closest('[data-open]');if(row){details(row.dataset.open);return}
   const b=ev.target.closest('button');if(!b)return;
-  if(b.dataset.fyMode){mode=b.dataset.fyMode;page=0;draw()}
+  if(b.dataset.sort){direction=sortKey===b.dataset.sort?-direction:1;sortKey=b.dataset.sort;page=0;draw()}
+  if(b.dataset.fyMode){if(mode!==b.dataset.fyMode)$('fy-search').value='';mode=b.dataset.fyMode;page=0;draw()}
   if(b.dataset.fyAction){if(b.dataset.fyAction==='detail')details(b.dataset.fyKey);else edit(b.dataset.fyAction,b.dataset.fyKey)}
  });
  $('fy-refresh').onclick=()=>load(true);
  $('fy-search').oninput=()=>{page=0;draw()};
  $('fy-prev').onclick=()=>{page=Math.max(0,page-1);draw()};
  $('fy-next').onclick=()=>{page++;draw()};
- $('fy-export').onclick=()=>{if(!model)return;const rows=[['Job','Customer','Order status','SO KYD','Invoiced KYD','Matched material KYD','Material issues','Historic hours','Live hours','Regular','OT','Double OT','Missing rate hours','Known labour KYD']];for(const j of model.jobs)rows.push([j.key,j.name,j.order?.status||'',j.value,j.revenue,j.material,j.matIssues,j.historical,j.live,j.reg,j.ot,j.double,j.missing,j.cost]);download('apex-fy-2026-27.csv',rows.map(r=>r.map(v=>typeof v==='string'&&/^[=+@-]/.test(v)?"'"+v:v)))};
+ for(const id of ['fy-min','fy-max','fy-filter'])$(id).oninput=$('fy-search').oninput;
+ $('fy-reset').onclick=()=>{for(const id of ['fy-min','fy-max','fy-filter','fy-search'])$(id).value='';page=0;draw()};
+ $('fy-export').onclick=()=>{
+  const keys=Object.keys(columns);
+  download('apex-jobs-kyd.csv',[Object.values(columns),...visible.map(x=>keys.map(k=>typeof x[k]==='string'&&/^[=+@-]/.test(x[k])?"'"+x[k]:typeof x[k]==='number'?x[k].toFixed(2):x[k]))]);
+ };
  $('fy-rate-save').onclick=async()=>{
   const b=$('fy-rate-save'),p=$('fy-rate-person').value,d=$('fy-rate-date').value,r=$('fy-rate-value').value,o=$('fy-rate-ot').value,t=$('fy-rate-double').value;
   if(!p||!d||r===''||o===''||t===''||+r<0||+o<1||+t<1){toast('Enter a person, effective date and valid rates');return}
