@@ -415,25 +415,55 @@ function parseCostSheet(sheets, fileName = '') {
       labour: labRow ? num(C['B' + labRow]) : 0, labour_hrs: labRow ? num(C['D' + labRow]) : 0, bucking: num(C['B' + (rBuck || 0)]), extras };
     e.extras_total = extras.reduce((a, x) => a + x.amount, 0);
     e.total = num(C['B' + rProj]) + e.extras_total;
+    // Travel inside Total Install is already in Project Total. Only increase direct costs.
+    if (labRow && rInst) for (let r=labRow+1; r<rInst; r++) {
+      const label=String(C['A'+r]||'').trim(), amount=C['B'+r];
+      if (!/^(flights?\b|hotel\b|travel\b|accommodation\b|airfare\b)/i.test(label)) continue;
+      if (sh.stale?.includes('B'+r) || (amount!=null && !Number.isFinite(amount))) e.invalid=true;
+      if (num(amount)) { extras.push({label,amount}); e.extras_total+=amount; }
+    }
+    // A blank input is different from an Excel formula with no cached result.
+    const col='D'+labRow;
+    if (labRow && e.labour>0 && C[col]==null && !sh.stale?.includes(col)) {
+      e.budgetRate=45;
+      e.labour_hrs=e.labour/e.budgetRate;
+    }
+    if (costSheetStale(sh,!!e.budgetRate)) e.invalid=true;
     e.def = items.length === 1 && /^item 1$/i.test(items[0].label) && items[0].amount === 10000;
     e.inName = !!fileName && low(fileName).includes(low(sh.name).replace(/^motorized /, '').replace(/s$/, ''));
     out.push(e);
   }
   // pre-tick: the products named in the file name, otherwise every tab that is not the blank template
   const named = out.some(e => e.inName);
-  out.forEach(e => { e.used = e.supplier > 0 && (named ? e.inName : !e.def); delete e.def; delete e.inName; });
+  out.forEach(e => { e.used = !e.invalid && e.supplier > 0 && (named ? e.inName : !e.def); delete e.def; delete e.inName; });
   return out;
 }
 // True when a cost-sheet tab's key figures cannot be trusted: a key formula has no saved result,
 // or Landed, Labour or Project Total has no number. A blank Bucking cell is a real zero.
-function costSheetStale(sheet) {
+function costSheetStale(sheet, derivedHours=false) {
   const C = sheet.cells, stale = new Set(sheet.stale || []);
   return Object.entries(C).some(([ref, v]) => {
     const m = /^A(\d+)$/.exec(ref), label = String(v).trim();
     if (!m || !/^(landed|project total|labou?r$|bucking)/i.test(label)) return false;
-    const needs = ['B' + m[1]].concat(/^labou?r$/i.test(label) ? ['D' + m[1]] : []);
+    const needs = ['B' + m[1]].concat(/^labou?r$/i.test(label) && !derivedHours ? ['D' + m[1]] : []);
     return needs.some(c => stale.has(c) || (!/^bucking/i.test(label) && !Number.isFinite(C[c])));
   });
+}
+// Shared by both upload previews. These rates only convert the budget to hours.
+function budgetRateField(s,i) {
+  if (!s.budgetRate || s.invalid) return '';
+  return '<label>Hours missing · budget rate (KYD/h) <input type="number" style="width:90px" min="0.01" step="0.01" required data-budget-rate="'+i+'" value="'+Number(s.budgetRate)+'"></label>';
+}
+function bindBudgetRates(root,sheets,changed) {
+  const fields=[...root.querySelectorAll('[data-budget-rate]')];
+  for (const field of fields) field.oninput=()=>{
+    const i=field.dataset.budgetRate, s=sheets[i], valid=field.validity.valid;
+    s.budgetRate=valid?field.valueAsNumber:null;
+    s.labour_hrs=valid?s.labour/s.budgetRate:0;
+    root.querySelector('[data-budget-hours="'+i+'"]').textContent=valid?s.labour_hrs.toFixed(2):'—';
+    if (changed) changed();
+  };
+  return ()=>fields.every(f=>!sheets[f.dataset.budgetRate].used||f.reportValidity());
 }
 function estimateTotals(sheets) {
   const u = sheets.filter(s => s.used), sum = k => u.reduce((a, s) => a + (s[k] || 0), 0);

@@ -414,12 +414,11 @@ if(typeof document!=='undefined')(()=>{
    try{
     const raw=await readXlsx(await f.arrayBuffer()),sheets=parseCostSheet(raw,f.name);
     if(!sheets.length)throw Error('Choose an Apex workbook with Landed KYD and Project Total rows.');
-    for(const sh of sheets){
-     if(costSheetStale(raw.find(r=>r.name===sh.name))){sh.invalid=true;sh.used=false}
-    }
-    preview.innerHTML=sheets.map((s,i)=>'<label><input type="checkbox" value="'+i+'" '+(s.used?'checked':'')+(s.invalid?' disabled':'')+'> '+e(s.name)+' · '+fmt(s.labour_hrs)+' h · '+cash(s.landed)+' landed · '+(s.extras||[]).map(v=>e(v.label)+' '+cash(v.amount)+' · ').join('')+cash(s.total)+(s.invalid?' · Recalculate and save in Excel':'')+'</label>').join('')+'<button class="btn pri" type="button">Save selected sheets</button>';
+    preview.innerHTML=sheets.map((s,i)=>'<label><input type="checkbox" value="'+i+'" '+(s.used?'checked':'')+(s.invalid?' disabled':'')+'> '+e(s.name)+' · <span data-budget-hours="'+i+'">'+fmt(s.labour_hrs)+'</span> h · '+cash(s.landed)+' landed · '+(s.extras||[]).map(v=>e(v.label)+' '+cash(v.amount)+' · ').join('')+cash(s.total)+(s.invalid?' · Recalculate and save in Excel':'')+'</label>'+budgetRateField(s,i)).join('')+'<button class="btn pri" type="button">Save selected sheets</button>';
+    const ratesValid=bindBudgetRates(preview,sheets);
     preview.querySelector('button').onclick=ev=>{
-     preview.querySelectorAll('input').forEach(c=>sheets[c.value].used=c.checked&&!c.disabled);
+     preview.querySelectorAll('input[type=checkbox]').forEach(c=>sheets[c.value].used=c.checked&&!c.disabled);
+     if(!ratesValid())return;
      if(!sheets.some(s=>s.used)){preview.insertAdjacentHTML('beforeend','<p>Select a valid sheet.</p>');return}
      persist({file:f.name,uploaded:new Date().toISOString(),sheets},ev.target);
     };
