@@ -17,6 +17,16 @@ def handle(route):
  if url.endswith(('clock_office_sheet','clock_admin_data')):resp=data
  if url.endswith('clock_admin_labour'):resp={'ot_day':8,'ot_week':40}
  if url.endswith('clock_fy_productivity'):resp=packet
+ if url.endswith('clock_fy_budget'):
+  a=route.request.post_data_json
+  payload=a['p_data']
+  packet.setdefault('budgets',{}).setdefault(a['p_job'],{})['sheet' if 'sheets' in payload else 'inputs']=payload
+  resp={'ok':True}
+ if url.endswith('clock_import_wiw'):
+  rows=route.request.post_data_json['p_rows']
+  assert len(rows)==1
+  source['hours']['daily']=rows[0]
+  resp={'added':1,'skipped':0}
  if url.endswith('clock_fy_override'):
   a=route.request.post_data_json
   overrides=packet.setdefault('budgets',{}).setdefault(a['p_job'],{}).setdefault('overrides',{})
@@ -155,7 +165,8 @@ with sync_playwright() as pw:
  assert order_ids()==['SG-11137']
  page.click('[data-open="SG-11137"] td:nth-child(2)')
  assert '9.00 h before 1 Apr 2026' in page.inner_text('#fy-detail')
- assert '$5,182.16' in page.inner_text('#fy-detail')
+ # Saved $25 direct cost survives refresh. FY profit excludes prior labour.
+ assert "$5,157.16" in page.inner_text("#fy-detail")
  page.keyboard.press('Escape')
  page.click('[data-fy-mode=allocation]')
  page.fill('#fy-search','')
@@ -175,6 +186,39 @@ with sync_playwright() as pw:
  packet['budgets']['SG-11137'].pop('listed')
  page.click('#fy-refresh')
  page.wait_for_selector('[data-open="SG-11137"]',timeout=5000)
+ # In-stock valuation is provisional. Manual and recorded amounts replace it.
+ data['jobs'][0].update(stock_value=5000.29,stock_items=[dict(id='fixture',qty=1,sku='SG-11137 12345',name='Test windows',src='valuation',value=5000.29)])
+ item=source['materials'].pop('one')
+ page.click('#fy-refresh')
+ page.wait_for_selector('[data-open="SG-11137"]:has-text("Zoho stock")',timeout=5000)
+ page.click('[data-open="SG-11137"] td:nth-child(2)')
+ assert '$5,000.29' in page.inner_text('#fy-detail') and 'SG-11137 12345' in page.inner_text('#fy-detail')
+ page.fill('#fy-adjust input[name=materials]','4444')
+ page.click('#fy-adjust button')
+ page.wait_for_selector('#fy-detail td:text("$4,444.00")',timeout=5000)
+ page.fill('#fy-adjust input[name=materials]','')
+ page.click('#fy-adjust button')
+ page.wait_for_selector('#fy-detail :text("Zoho stock · provisional")',timeout=5000)
+ page.keyboard.press('Escape')
+ source['materials']['one']=item
+ page.click('#fy-refresh')
+ page.wait_for_selector('[data-open="SG-11137"]:has-text("$2,369.84")',timeout=5000)
+ assert 'Zoho stock' not in page.inner_text('[data-open="SG-11137"]')
+ page.click('[data-tab=match]')
+ page.wait_for_selector('[data-active-row]')
+ from datetime import datetime
+ wb=openpyxl.Workbook()
+ wb.active.title='Apex Group'
+ wb.active.append(['First Name','Last Name','Date','Start Time','End Time','Unpaid Breaks','Regular','OT','Double OT','Job Site'])
+ wb.active.append(['Alex','Example',datetime(2026,4,2),datetime(2026,4,2,7),datetime(2026,4,2,16),60,8,0,0,'SG-11137'])
+ out=io.BytesIO();wb.save(out)
+ upload=dict(name='daily.xlsx',mimeType='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer=out.getvalue())
+ page.set_input_files('#wiw-import',upload)
+ page.wait_for_selector('#wiw-review:has-text("SG-11137 +8.00 h")',timeout=5000)
+ page.click('#wiw-review button:has-text("Import matched hours")')
+ page.wait_for_selector('#wiw-review:has-text("1 entries added")',timeout=5000)
+ page.set_input_files('#wiw-import',upload)
+ page.wait_for_selector('#wiw-review:has-text("1 duplicates")',timeout=5000)
  assert not errors,errors
  print('Productivity browser: reconciliation, effective rate recalculation and manual allocation passed')
  browser.close()

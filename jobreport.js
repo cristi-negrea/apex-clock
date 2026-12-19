@@ -23,7 +23,7 @@ const JobReport=(()=>{
   };
   row('Hours worked',x.budget??null,x.hours,'hours');
   row('Labour cost',est?.labour??null,x.labour);
-  row('Landed materials',est?.landed??null,x.material);
+  row(x.usesStock?'Landed materials (Zoho stock)':'Landed materials',est?.landed??null,x.material);
   row('Consumables',est?.bucking??null,x.consumables);
   const extras=(x.sheet?.sheets||[]).filter(s=>s.used).flatMap(s=>s.extras||[]);
   row('Other direct costs',est?.extras||null,x.other,'money',true,{note:extras.map(l=>l.label+' '+fmtCash(l.amount)).join(' · ')});
@@ -31,7 +31,7 @@ const JobReport=(()=>{
   row('Invoiced this FY'+(x.manual.revenue?' (manual)':''),null,x.revenue);
   if(j.prior){
    row('FY costs only',null,x.fyTotal);
-   row('FY invoices less all recorded job costs',null,x.total!=null&&x.revenue!=null?(cents(x.revenue)-cents(x.total))/100:null);
+   row('FY invoices less all recorded job costs',null,!x.usesStock&&x.total!=null&&x.revenue!=null?(cents(x.revenue)-cents(x.total))/100:null);
   }
   const estProfit=est?.total!=null&&x.estimated!=null?(cents(est.total)-cents(x.estimated))/100:null;
   row('FY profit on recorded costs',estProfit,x.profit,'money',false,{strong:true});
@@ -49,6 +49,7 @@ const JobReport=(()=>{
   if(j.prior)notes.push(fmtN(j.prior)+' hours were worked before 1 April 2026. Job costs include that labour'+(j.priorMissing?' (rates still needed)':' ('+fmtCash(j.priorCost)+')')+'; FY profit excludes it. Materials and invoices cover this FY only.');
   else if(o.carry)notes.push('Carryover job: only hours and costs from this FY are available. The sales order and cost sheet cover the full job.');
   if(j.missing)notes.push(fmtN(j.missing)+' hours have no hourly rate, so labour cost is incomplete.');
+  if(x.usesStock)notes.push('Zoho stock on hand is provisional. Included in job cost only. FY profit waits for recorded costs.');
   if(x.material==null)notes.push('Material cost is incomplete.');else if(x.override!=null)notes.push('A manually entered material cost is used.');
   if(j.matIssues)notes.push('Some material items still need review.');
   if(!x.hours)notes.push('No hours are allocated to this job yet.');
@@ -70,7 +71,7 @@ const JobReport=(()=>{
    summary:{estimate:x.estimated,actual:x.total,delta,verdict,tone:delta==null||delta===0?'':delta<0?'good':'bad'},
    hours:{prior:j.prior,historical:j.historical,live:j.live},
    notes,labour,entries,
-   materials:Object.values(model.source.materials||{}).filter(v=>v.codes?.includes(x.key)).map(v=>({sku:v.sku||'',name:v.name||'',status:v.status||'',cost:v.cost==null?null:+v.cost})),
+   materials:x.usesStock?j.stock.items.map(i=>({sku:i.sku,name:i.name+' (qty '+i.qty+')',status:'Zoho stock',cost:+i.value})):Object.values(model.source.materials||{}).filter(v=>v.codes?.includes(x.key)).map(v=>({sku:v.sku||'',name:v.name||'',status:v.status||'',cost:v.cost==null?null:+v.cost})),
    invoices:Object.values(model.source.invoices||{}).filter(v=>v.codes?.includes(x.key)).map(v=>({number:v.number||'',day:v.day||'',status:v.status||'',value:v.value==null?null:+v.value}))
   };
  }

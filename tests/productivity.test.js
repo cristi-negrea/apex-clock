@@ -54,3 +54,31 @@ assert.equal(stale({cells:{...base,B1:undefined},stale:['B1']}),true);
 assert.equal(stale({cells:{...base,D3:undefined}}),true);
 assert.equal(stale({cells:base,stale:['B2']}),true);
 console.log('Cost sheet tabs with a blank Bucking cell stay selectable; unsaved formulas are still flagged');}
+vm.runInContext(fs.readFileSync('daily-import.js','utf8'),ctx);
+{
+ const cells={},num=Date.parse('2026-11-07T00:00:00Z')/86400000+25569;
+ ['First Name','Last Name','Date','Start Time','End Time','Unpaid Breaks','Regular','OT','Double OT','Job Site'].forEach((v,i)=>cells[String.fromCharCode(65+i)+'1']=v);
+ Object.assign(cells,{A2:'Alex',B2:'Example',C2:num,D2:num+7/24,E2:num+17/24,F2:60,G2:8,H2:1,I2:0,J2:'SG-999'});
+ const parse=()=>ctx.dailyRows([{name:'Apex Group',cells}],'2026-11-08');
+ const data={...live,techs:[{name:'Alex Example',id:1}],jobs:[{id:9,zoho_number:'SG-999',active:true,name:'Active'}]};
+ const run=(hours={},l={...data,tech_time:[]})=>ctx.reconcileDaily(parse(),{...packet,source:{...packet.source,hours}},l,{},'2026-11-08');
+ assert.equal(run().totals.get('SG-999'),9);
+ assert.equal(run({old:parse().entries[0]}).duplicates,1);
+ assert.equal(run({},data).ready.length,0);
+ cells.F2=0;
+ assert.equal(parse().issues.length,1);
+ console.log('Daily import preserves breaks and OT, skips repeat rows and holds Clock conflicts');
+}
+{
+ const item={id:'item',sku:'SG-11094 1131345',qty:1,value:5000.29,src:'valuation'};
+ const job={id:101,zoho_number:'SG-11094',active:true,stock_items:[item],stock_value:5000.29};
+ const stock=(changes={},others=[])=>fy.model({source:{orders:{'SG-11094':{status:'confirmed'}}},mappings:[],rates:[]},{...live,jobs:[{...job,...changes},...others],tech_time:[]},{},'2026-12-19').jobs[0].stock;
+ assert.equal(stock().value,5000.29);
+ assert.equal(stock().verified,true);
+ assert.equal(stock({active:false}),null);
+ assert.equal(stock({stock_value:5000}).verified,false);
+ for(const patch of [{sku:'SG-110940'},{name:'SG-12345'},{qty:0},{src:'bills'}])assert.equal(stock({stock_items:[{...item,...patch}]}).verified,false);
+ assert.equal(stock({},[{...job,id:102,zoho_number:'SG-5'}]).verified,false);
+ assert.equal(stock({stock_items:[item,{...item,id:'two',value:100,src:'landed'}],stock_value:5100.29}).verified,true);
+ console.log('Stock matches, quantities, totals, ambiguous references and duplicate protection passed');
+}
