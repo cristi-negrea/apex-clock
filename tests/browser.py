@@ -232,9 +232,10 @@ with sync_playwright() as p:
  page.wait_for_selector('#me-name')
  assert page.evaluate("!Object.keys(localStorage).some(k=>k.startsWith('apex.op.'))")
  assert len(sent)==2
- page.click('#s-app > details > summary')
+ page.click('[data-act=menu]')
  page.check('[data-alert=schedule]')
  assert 'Warehouse' in page.inner_text('#staffAlerts')
+ page.click('#menu .big.alt')
  assert not errors
  print('Office resolution cleared pending badge without a second submission')
  # A lost response must retry the exact original operation, never create a second punch.

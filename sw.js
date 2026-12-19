@@ -1,4 +1,4 @@
-const version='apex-staff-6b';
+const version='apex-staff-7';
 const shell=['/','/common.js','/attendance.js','/report.js','/planning.js','/offline.js','/manifest.json','/icon-180.png','/icon-512.png','/clock.svg'];
 self.addEventListener('install',event=>event.waitUntil(caches.open(version).then(c=>c.addAll(shell))));
 self.addEventListener('activate',event=>event.waitUntil((async()=>{

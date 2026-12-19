@@ -1,6 +1,6 @@
 {
  "name":"Apex Clock","short_name":"Apex Clock","id":"/","start_url":"/","scope":"/","display":"standalone",
- "background_color":"#f3f5f8","theme_color":"#0f2a44",
+ "background_color":"#f3f5f8","theme_color": "#f4f6f9",
  "icons":[
   {"src":"/icon-180.png","sizes":"180x180","type":"image/png"},
   {"src":"/icon-512.png","sizes":"512x512","type":"image/png"},
