@@ -333,6 +333,9 @@ nav button.on{color:var(--navy);background:white}
       </div>
       <div class="sgrp" style="margin-left:auto">
         <input type="search" id="jh-q" placeholder="🔍 Find a job">
+        <small class="muted" id="jh-upd"></small>
+        <button class="btn" id="jh-refresh" title="Recount the hours worked on every job right now">↻ Refresh hours</button>
+        <button class="btn" id="jh-wiw" title="Upload a When I Work timesheet export (.xlsx) to add the latest days">⬆ Import When I Work hours</button><input type="file" id="jh-wiw-file" accept=".xlsx" class="hidden">
         <button class="btn" id="jh-rates-btn">⚙️ Overtime rules</button>
         <button class="btn" id="jh-csv">Export</button>
       </div>
@@ -1130,8 +1133,31 @@ async function loadJobHours() {
     renderJobs();
     JH = { from, to, jobs: withImported(jobCosting(r || ALLR, { from, to }, LAB, jhNames), from, to) };
   } catch (e) { $('jh-list').innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+  $('jh-upd').textContent = 'Hours counted at ' + fmtTime(Date.now());
   renderJobList();
 }
+// Refresh: recount Apex Clock time and re-read When I Work hours now (no cache)
+$('jh-refresh').onclick = async () => { const b = $('jh-refresh'); b.disabled = true; WIWPK = null; ALLJ = null;
+  try { await loadJobHours(); toast('Job hours refreshed'); } finally { b.disabled = false; } };
+$('jh-wiw').onclick = () => $('jh-wiw-file').click();
+$('jh-wiw-file').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  const b = $('jh-wiw'); b.disabled = true; b.textContent = 'Importing…';
+  try {
+    const { rows: all, skipped } = wiwTimesheetRows(await readXlsx(await f.arrayBuffer()));
+    const rows = all.filter(r => r.day >= FYProductivity.start && r.day <= FYProductivity.end);
+    if (!rows.length) { toast(all.length ? 'No days in this financial year in that file.' : 'No When I Work timesheet rows found. Export Timesheets from When I Work as Excel.'); return; }
+    const days = rows.map(r => r.day).sort(), from = days[0], to = days[days.length - 1];
+    if (!confirm(`Import ${rows.length} When I Work entries from ${fmtDate(from + 'T17:00:00Z')} to ${fmtDate(to + 'T17:00:00Z')}?\n\nThis file replaces the When I Work hours already saved for those days.`)) return;
+    const hex = async t => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map(x => x.toString(16).padStart(2, '0')).join('');
+    for (const r of rows) r.key = await hex(wiwKeyText(r));
+    const res = await rpc('clock_wiw_import', { p_code: CODE, p_rows: rows, p_from: from, p_to: to });
+    WIWPK = null; ALLJ = null; if (typeof FYP_RELOAD === 'function') FYP_RELOAD();
+    toast(`When I Work hours imported: ${res.added} new, ${res.updated} changed, ${res.removed} removed${skipped.length ? ' (skipped tabs: ' + skipped.join(', ') + ')' : ''}`);
+    await loadJobHours();
+  } catch (err) { toast(err.message === 'not_xlsx' ? 'That file is not an Excel (.xlsx) file.' : err.message); }
+  finally { b.disabled = false; b.textContent = '⬆ Import When I Work hours'; }
+};
 function renderJobList() {
   const q = $('jh-q').value.trim().toLowerCase();
   const list = JH.jobs.filter(j => !q || (j.job + ' ' + ((jobRec(j) || {}).zoho_name || '')).toLowerCase().includes(q));
@@ -1308,9 +1334,9 @@ async function loadSched() {
 function overJobs() {
   const out = new Map(); if (!ALLJ || !SCHED) return out; const now = Date.now();
   for (const rec of D.jobs) { const e = estOf(rec); if (!e || !e.labour_hrs) continue;
-    const worked = ALLJ.get(rec.id) ? ALLJ.get(rec.id).hours : 0, planned = SCHED.shifts.filter(s => s.job_id === rec.id && new Date(s.ends_at) > now)
-      .reduce((a, s) => a + shiftHours({ ...s, starts_at: Math.max(new Date(s.starts_at), now) }) * Math.max(1, (s.tech_id ? 1 : 0) + s.sub_ids.length), 0);
-    if (worked + planned > e.labour_hrs) out.set(rec.id, { est: e.labour_hrs, worked, planned }); }
+    const all = ALLJ.get(rec.id), fb = jobRate(rec), worked = all ? all.hours : 0, p = plannedLabour(rec.id, fb), cost = actualLabour(all, fb) + p.cost;
+    const hoursOver = worked + p.hours > e.labour_hrs, costOver = e.labour > 0 && cost > e.labour;
+    if (hoursOver || costOver) out.set(rec.id, { est: e.labour_hrs, worked, planned: p.hours, hoursOver, costOver, cost, estCost: e.labour }); }
   return out;
 }
 function fillFilters() {
@@ -1344,7 +1370,7 @@ function renderScheduleGrid() {
       : (s.subs.length ? `+${s.subs.length} sub${s.subs.length > 1 ? 's' : ''}: ${s.subs.join(', ')}` : '');
     const jobTxt = s.job ? (D.jobs.find(j => j.id === s.job_id) || {}).name || s.job : '';
     const ov = OVER.get(s.job_id);
-    return `<div class="sh ${s.published ? '' : 'draft'}" style="--c:${shiftColor(s)}" draggable="true" data-shiftedit="${s.id}" data-from="${ctx}" title="${esc([ov ? `⚠️ Over the cost sheet: ${hrs(ov.worked + ov.planned)} h worked + scheduled of ${hrs(ov.est)} h` : '', shortTime(s.starts_at) + '–' + shortTime(s.ends_at), s.job, who, s.break_min ? s.break_min + ' min break' : '', s.note].filter(Boolean).join('\n'))}">
+    return `<div class="sh ${s.published ? '' : 'draft'}" style="--c:${shiftColor(s)}" draggable="true" data-shiftedit="${s.id}" data-from="${ctx}" title="${esc([ov ? ['⚠️ Over the cost sheet', ov.hoursOver ? `${hrs(ov.worked + ov.planned)} h worked + scheduled of ${hrs(ov.est)} h` : '', ov.costOver ? `labour ${money0(ov.cost)} spent + scheduled of ${money0(ov.estCost)}` : ''].filter(Boolean).join(': ') : '', shortTime(s.starts_at) + '–' + shortTime(s.ends_at), s.job, who, s.break_min ? s.break_min + ' min break' : '', s.note].filter(Boolean).join('\n'))}">
       <b>${ov ? '⚠️ ' : ''}${shortTime(s.starts_at)}–${shortTime(s.ends_at)}</b>${s.published ? '' : ' <small>· draft</small>'}
       ${ctx !== 'job' && jobTxt ? `<span class="l">${esc(jobTxt)}</span>` : ''}${who ? `<span class="l">${esc(who)}</span>` : ''}${s.note ? `<span class="l">📝 ${esc(s.note.split('\n')[0])}</span>` : ''}
       <span class="acts"><button type="button" data-dup="${s.id}" title="Duplicate">⧉</button><button type="button" data-del="${s.id}" title="Delete">✕</button></span></div>`;
@@ -1393,7 +1419,7 @@ function renderMonth() {
   const ini = n => String(n || '').split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
   const chip = s => { const jobTxt = s.job ? (D.jobs.find(j => j.id === s.job_id) || {}).name || s.job : 'No job';
     const who = s.tech ? ini(s.tech) + (s.subs.length ? ` +${s.subs.length}` : '') : 'Open';
-    return `<div draggable="true" class="mchip ${s.published ? '' : 'draft'}" style="--c:${shiftColor(s)}" data-shiftedit="${s.id}" title="${esc([OVER.get(s.job_id) ? '⚠️ Over the cost sheet hours' : '', shortTime(s.starts_at) + '–' + shortTime(s.ends_at), s.job, [s.tech, ...s.subs].filter(Boolean).join(', ') || 'Open shift', s.note].filter(Boolean).join('\n'))}"><b>${OVER.get(s.job_id) ? '⚠️' : ''}${shortTime(s.starts_at)}</b> ${esc(jobTxt)} <i>${esc(who)}</i></div>`; };
+    return `<div draggable="true" class="mchip ${s.published ? '' : 'draft'}" style="--c:${shiftColor(s)}" data-shiftedit="${s.id}" title="${esc([OVER.get(s.job_id) ? '⚠️ Over the cost sheet labour budget' : '', shortTime(s.starts_at) + '–' + shortTime(s.ends_at), s.job, [s.tech, ...s.subs].filter(Boolean).join(', ') || 'Open shift', s.note].filter(Boolean).join('\n'))}"><b>${OVER.get(s.job_id) ? '⚠️' : ''}${shortTime(s.starts_at)}</b> ${esc(jobTxt)} <i>${esc(who)}</i></div>`; };
   const MAX = 4;
   const cells = days.map(d => { const mine = shifts.filter(s => caymanDay(s.starts_at) === d), people = mine.reduce((a, s) => a + (s.tech_id ? 1 : 0) + s.sub_ids.length, 0);
     const out = d < M.first || d > M.last, dn = +d.slice(8);
@@ -1437,19 +1463,30 @@ function openShift(s, preset) {
 }
 const shiftArgs = s => ({ p_code: CODE, p_id: s.id, p_tech: s.tech_id || null, p_job: s.job_id || null, p_start: s.starts_at, p_end: s.ends_at,
   site:s.site,revision:s.revision,p_note: s.note || '', p_subs: s.sub_ids, p_delete: false, p_break: s.break_min || 0, p_color: s.color || '' });
-// ---- labour budget check (cost sheet hours vs worked + scheduled + this shift)
+// ---- labour budget check (cost sheet hours and labour total vs worked + scheduled + this shift)
+// hourly cost of a crew: each person's own cost per hour (fb for anyone without one); an open shift counts one person at fb
+const crewRate = (techIds, subIds, fb) => { const r = [...techIds.map(t => personRate('tech:' + t) ?? fb), ...subIds.map(t => personRate('sub:' + t) ?? fb)]; return r.length ? r.reduce((a, x) => a + x, 0) : fb; };
+function plannedLabour(id, fb, skipId) {
+  let hours = 0, cost = 0; const now = Date.now();
+  (SCHED ? SCHED.shifts : []).filter(s => s.job_id === id && s.id !== skipId && new Date(s.ends_at) > now).forEach(s => {
+    const h = shiftHours({ ...s, starts_at: Math.max(new Date(s.starts_at), now) });
+    hours += h * Math.max(1, (s.tech_id ? 1 : 0) + s.sub_ids.length); cost += h * crewRate(s.tech_id ? [s.tech_id] : [], s.sub_ids, fb); });
+  return { hours, cost };
+}
 function shiftBudget() {
   const id = Number($('ds-job').value), rec = id && D.jobs.find(j => j.id === id), e = estOf(rec);
   if (!e || !e.labour_hrs || !LAB) return null;
-  const worked = ALLJ && ALLJ.get(id) ? ALLJ.get(id).hours : 0, now = Date.now();
-  const planned = (SCHED ? SCHED.shifts : []).filter(s => s.job_id === id && s.id !== editingShift && new Date(s.ends_at) > now)
-    .reduce((a, s) => a + shiftHours({ ...s, starts_at: Math.max(new Date(s.starts_at), now) }) * Math.max(1, (s.tech_id ? 1 : 0) + s.sub_ids.length), 0);
+  const all = ALLJ && ALLJ.get(id), worked = all ? all.hours : 0, fb = jobRate(rec);
+  const { hours: planned, cost: plannedCost } = plannedLabour(id, fb, editingShift);
   const [sh, sm] = $('ds-start').value.split(':').map(Number), [eh, em] = $('ds-end').value.split(':').map(Number);
   let len = (eh * 60 + em - sh * 60 - sm) / 60; if (len <= 0) len += 24; len = Math.max(0, len - Number($('ds-break').value) / 60);
-  const ppl = Math.max(1, $('ds-techs').querySelectorAll('input:checked').length + $('ds-subs').querySelectorAll('input:checked').length);
+  const techIds = [...$('ds-techs').querySelectorAll('input:checked')].map(i => Number(i.value)), subIds = [...$('ds-subs').querySelectorAll('input:checked')].map(i => Number(i.value));
+  const ppl = Math.max(1, techIds.length + subIds.length);
   const days = calendarDates().length;
   const mine = len * ppl * days, total = worked + planned + mine;
-  return { est: e.labour_hrs, worked, planned, mine, total, over: total - e.labour_hrs };
+  const cost = { est: e.labour || 0, worked: actualLabour(all, fb), planned: plannedCost, mine: len * days * crewRate(techIds, subIds, fb) };
+  cost.total = cost.worked + cost.planned + cost.mine; cost.over = cost.est ? cost.total - cost.est : 0;
+  return { est: e.labour_hrs, worked, planned, mine, total, over: total - e.labour_hrs, cost };
 }
 function autoLunch(prefix){
  const minutes=x=>{const [h,m]=$(prefix+'-'+x).value.split(':').map(Number);return h*60+m};
@@ -1461,10 +1498,13 @@ function renderBudget() {
   autoLunch('ds');
   const b = shiftBudget(), el = $('ds-budget');
   if (!b) { el.classList.add('hidden'); if (!ALLJ) allJobHours().then(() => $('dlg-shift').open && renderBudget()).catch(() => {}); return; }
-  const p = b.total / b.est, cls = b.over > 0 ? 'over' : p > .85 ? 'near' : 'ok';
+  const c = b.cost, p = Math.max(b.total / b.est, c.est ? c.total / c.est : 0), over = b.over > 0 || c.over > 0, cls = over ? 'over' : p > .85 ? 'near' : 'ok';
   el.className = 'budget ' + cls;
-  el.innerHTML = `<b>${b.over > 0 ? '⚠️ Over the estimated labour hours' : p > .85 ? '⚠️ Close to the estimated labour hours' : '📄 Labour hours from the cost sheet'}</b><br>
-    ${hrs(b.est)} h estimated · ${hrs(b.worked)} h worked · ${hrs(b.planned)} h already scheduled · this shift ${hrs(b.mine)} h → <b>${hrs(b.total)} h</b> ${b.over > 0 ? `(<b>${hrs(b.over)} h over</b>)` : `(${hrs(-b.over)} h left)`}`;
+  const what = b.over > 0 && c.over > 0 ? 'labour hours and labour total' : c.over > 0 ? 'labour total' : 'labour hours';
+  el.innerHTML = `<b>${over ? `⚠️ Over the cost sheet ${what}` : p > .85 ? '⚠️ Close to the cost sheet labour budget' : '📄 Labour budget from the cost sheet'}</b><br>
+    Hours: ${hrs(b.est)} h estimated · ${hrs(b.worked)} h worked · ${hrs(b.planned)} h already scheduled · this shift ${hrs(b.mine)} h → <b>${hrs(b.total)} h</b> ${b.over > 0 ? `(<b>${hrs(b.over)} h over</b>)` : `(${hrs(-b.over)} h left)`}
+    ${c.est ? `<br>Labour total: ${money0(c.est)} estimated · ${money0(c.worked)} spent · ${money0(c.planned)} already scheduled · this shift ${money0(c.mine)} → <b>${money0(c.total)}</b> ${c.over > 0 ? `(<b>${money0(c.over)} over</b>)` : `(${money0(-c.over)} left)`}` : ''}
+    <br><small>Worked hours include When I Work up to ${WIWMAX ? fmtDate(WIWMAX + 'T17:00:00Z') : '—'}. Scheduled cost uses each person's cost per hour, before overtime.</small>`;
 }
 ['ds-job', 'ds-start', 'ds-end', 'ds-break', 'ds-date'].forEach(id => $(id).addEventListener('change', renderBudget));
 ['ds-techs', 'ds-subs', 'ds-repeat'].forEach(id => $(id).addEventListener('change', renderBudget));
@@ -1472,7 +1512,9 @@ function searchShiftFields(){return ['ds-start','ds-end','ds-date'].every(id=>$(
 async function saveShift(del, dup) {
   if(!del&&(!searchShiftFields()||!$('series').checkValidity())){toast('Check dates, times and number of weeks (1–12).');return}
   if (del && !confirm('Delete this shift?')) return;
-  if (!del) { const b = shiftBudget(); if (b && b.over > 0 && !confirm(`This job will be ${hrs(b.over)} h over its estimated labour hours (${hrs(b.total)} h of ${hrs(b.est)} h, counting hours worked and already scheduled). Save the shift anyway?`)) return; }
+  if (!del) { const b = shiftBudget(); if (b && (b.over > 0 || b.cost.over > 0) && !confirm([b.over > 0 ? `This job will be ${hrs(b.over)} h over its estimated labour hours (${hrs(b.total)} h of ${hrs(b.est)} h).` : '',
+    b.cost.over > 0 ? `Labour will be ${money0(b.cost.over)} over the cost sheet labour total (${money0(b.cost.total)} of ${money0(b.cost.est)}).` : '',
+    'This counts hours worked and already scheduled. Save the shift anyway?'].filter(Boolean).join('\n\n'))) return; }
   const st = $('ds-start').value, en = $('ds-end').value;
   const subs = [...$('ds-subs').querySelectorAll('input:checked')].map(i => Number(i.value));
   const dates=calendarDates(), batch=[];
