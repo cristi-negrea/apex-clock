@@ -24,6 +24,10 @@ def handle(route):
    if v is None:overrides.pop(k,None)
    else:overrides[k]=v
   resp={'overrides':overrides}
+ if url.endswith('clock_fy_list'):
+  a=route.request.post_data_json
+  packet.setdefault('budgets',{}).setdefault(a['p_job'],{})['listed']=a['p_listed']
+  resp={'ok':True,'listed':a['p_listed']}
  if url.endswith('clock_fy_productivity_edit'):
   a=route.request.post_data_json
   if a['p_kind']=='rate':packet['rates'].append(dict(person=a['p_key'],**a['p_value']))
@@ -31,7 +35,8 @@ def handle(route):
   resp={'ok':True}
  route.fulfill(json=resp,headers={'Access-Control-Allow-Origin':'*'})
 with sync_playwright() as pw:
- browser=pw.chromium.launch(channel='chrome')
+ try:browser=pw.chromium.launch(channel='chrome')
+ except Exception:browser=pw.chromium.launch()
  page=browser.new_page(viewport={'width':1280,'height':800})
  errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
  page.route('**/*',handle)
@@ -40,6 +45,15 @@ with sync_playwright() as pw:
  page.click('[data-tab=productivity]')
  page.wait_for_selector('#fy-content table')
  def order_ids():return page.locator('[data-open]').evaluate_all('(rows)=>rows.map(row=>row.dataset.open)')
+ # Only jobs with a cost sheet are listed; others are added by hand
+ assert order_ids()==[] and 'No jobs on the list yet' in page.inner_text('#fy-content')
+ page.click('#fy-add')
+ page.fill('#fy-add-q','SG-1')
+ for k in ['SG-11137','SG-13','SG-12']:
+  page.click('[data-fy-add="%s"]'%k)
+  page.wait_for_selector('[data-fy-add="%s"]'%k,state='detached',timeout=5000)
+ page.click('#fy-add-dlg button:text("Done")')
+ assert all(packet['budgets'][k]['listed'] is True for k in ['SG-11137','SG-13','SG-12'])
  assert order_ids()==['SG-11137','SG-13','SG-12']
  page.click('[data-sort=day]')
  assert order_ids()==['SG-12','SG-13','SG-11137']
@@ -125,6 +139,11 @@ with sync_playwright() as pw:
  page.click('#fy-detail button:text("Close")')
  page.click('[data-fy-mode=jobs]')
  page.click('#fy-reset')
+ page.click('#fy-add')
+ page.fill('#fy-add-q','SG-222')
+ page.click('[data-fy-add="SG-222"]')
+ page.wait_for_selector('[data-fy-add="SG-222"]',state='detached',timeout=5000)
+ page.click('#fy-add-dlg button:text("Done")')
  page.fill('#fy-search','SG-222')
  assert 'Manual' in page.inner_text('#fy-content')
  assert 'Review' in page.inner_text('#fy-content')
@@ -145,6 +164,17 @@ with sync_playwright() as pw:
  page.click('#fy-map-save')
  page.wait_for_function("document.getElementById('fy-dialog').open === false")
  assert 'indirect' in page.inner_text('#fy-content')
+ # Remove a job from the list (kept in the data, can be added back)
+ page.click('[data-fy-mode=jobs]')
+ page.click('#fy-reset')
+ page.once('dialog',lambda d:d.accept())
+ page.click('[data-fy-remove="SG-12"]')
+ page.wait_for_selector('[data-open="SG-12"]',state='detached',timeout=5000)
+ assert packet['budgets']['SG-12']['listed'] is False and 'SG-11137' in order_ids()
+ # a job with a cost sheet is listed without being added
+ packet['budgets']['SG-11137'].pop('listed')
+ page.click('#fy-refresh')
+ page.wait_for_selector('[data-open="SG-11137"]',timeout=5000)
  assert not errors,errors
  print('Productivity browser: reconciliation, effective rate recalculation and manual allocation passed')
  browser.close()

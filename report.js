@@ -320,6 +320,45 @@ function jobCosting(data, opts, labour, names) {
   }
   return [...jobs.values()].sort((a, b) => (a.unallocated - b.unallocated) || b.hours - a.hours);
 }
+// Hours imported from When I Work (Productivity ledger), as segments per sales order.
+// Live Apex Clock time is left out here: jobCosting already counts it.
+function importedSegs(model) {
+  const out = [];
+  for (const j of model.jobs) {
+    if (!/^SG-\d+$/.test(j.key)) continue;
+    for (const r of j.rows) {
+      if (r.source === 'live') continue;
+      const reg = +r.reg || 0, ot = (+r.ot || 0) + (+r.double || 0);
+      if (reg + ot <= 0) continue;
+      out.push({ so: j.key, soName: j.name, pid: r.p, role: String(r.p).startsWith('sub:') ? 'Sub' : 'Tech', name: model.livePeople.get(r.p) || r.person,
+        day: r.day, startMs: Date.parse(r.start) || Date.parse(r.day + 'T12:00:00Z'), reg, ot, hours: reg + ot, site: r.site, src: 'wiw' });
+    }
+  }
+  return out;
+}
+// Add imported hours to jobCosting rows (same shape). opts.soOf(row) gives a row's sales order;
+// opts.jobFor(so, name) gives { job_id, job } for a sales order with no live row yet.
+function addImportedHours(list, segs, opts) {
+  const { from, to, labour } = opts, bySo = new Map();
+  for (const row of list) { const so = opts.soOf(row); if (so) bySo.set(so, row); row.wiw = row.wiw || 0; }
+  for (const x of segs) {
+    if (x.day < from || x.day > to) continue;
+    let j = bySo.get(x.so);
+    if (!j) {
+      const t = opts.jobFor(x.so, x.soName);
+      j = { job: t.job, job_id: t.job_id || null, so: x.so, unallocated: false, reg: 0, ot: 0, hours: 0, cost: 0, wiw: 0, people: new Map(), days: new Map(), first: x.day, last: x.day, segs: [] };
+      bySo.set(x.so, j); list.push(j);
+    }
+    const c = x.reg * regRate(labour, x.role) + x.ot * otRate(labour, x.role);
+    j.reg += x.reg; j.ot += x.ot; j.hours += x.hours; j.wiw += x.hours; j.cost += c; j.segs.push(x);
+    if (x.day < j.first) j.first = x.day; if (x.day > j.last) j.last = x.day;
+    if (!j.people.has(x.pid)) j.people.set(x.pid, { pid: x.pid, name: x.name, role: x.role, reg: 0, ot: 0, hours: 0, cost: 0, days: new Set() });
+    const p = j.people.get(x.pid); p.reg += x.reg; p.ot += x.ot; p.hours += x.hours; p.cost += c; p.days.add(x.day);
+    if (!j.days.has(x.day)) j.days.set(x.day, { day: x.day, tech: 0, sub: 0, ot: 0, people: new Set() });
+    const d = j.days.get(x.day); d[x.role === 'Tech' ? 'tech' : 'sub'] += x.hours; d.ot += x.ot; d.people.add(x.name);
+  }
+  return list.sort((a, b) => (a.unallocated - b.unallocated) || b.hours - a.hours);
+}
 // Labour cost of a job with given rates (for the productivity calculator)
 function jobLabourCost(j, rates) {
   let c = 0; for (const p of j.people.values()) c += p.reg * regRate(rates, p.role) + p.ot * otRate(rates, p.role); return c;
@@ -391,4 +430,4 @@ function estimateTotals(sheets) {
   return t;
 }
 
-if (typeof module !== 'undefined') module.exports = { readXlsx, parseCostSheet, estimateTotals, mondayOf, jobCosting, jobLabourCost, buildShifts, techSummary, readCSV, toCSV, caymanMs, guessColumns, wiwBlocks, matchJobs, norm, techEntries, appBlocks, periodRange, hoursReport };
+if (typeof module !== 'undefined') module.exports = { importedSegs, addImportedHours, readXlsx, parseCostSheet, estimateTotals, mondayOf, jobCosting, jobLabourCost, buildShifts, techSummary, readCSV, toCSV, caymanMs, guessColumns, wiwBlocks, matchJobs, norm, techEntries, appBlocks, periodRange, hoursReport };

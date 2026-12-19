@@ -183,9 +183,27 @@ if(typeof document!=='undefined')(()=>{
   const profit=fyTotal!=null&&revenue!=null?(valueCents(revenue)-valueCents(fyTotal))/100:null;
   return {j,fyLabour,fyTotal,key:j.key,day:/^\d{4}-\d{2}-\d{2}$/.test(j.order.day)?j.order.day:null,name:j.name,value,revenue,manual,hours:h(j),budget:est?.labour_hrs,material,labour,total,estimated,profit,est,sheet,inputs,override,other,consumables,progress:inputs.progress??calc.pct};
  }
+ // The list shows jobs with a cost sheet, plus jobs added by hand, minus jobs removed by hand.
+ const hasSheet=j=>!!(packet.budgets?.[j.key]?.sheet||j.liveJob?.estimate)?.sheets?.some(s=>s.used);
+ const listed=j=>{if(!j.order||j.key==='unallocated'||j.key==='indirect')return false;const l=packet.budgets?.[j.key]?.listed;return l===true||(l!==false&&hasSheet(j))};
+ async function setListed(k,on){
+  await rpc('clock_fy_list',{p_code:CODE,p_job:k,p_listed:on});
+  ((packet.budgets??={})[k]??={}).listed=on;draw();
+ }
+ function addList(){
+  const q=norm($('fy-add-q').value);
+  const list=model.jobs.filter(j=>j.order&&!listed(j)&&j.key!=='unallocated'&&j.key!=='indirect').map(metrics)
+   .filter(x=>!q||norm([x.key,x.name,x.j.order.ref,x.j.order.title,x.j.order.project,x.j.liveJob?.name].join(' ')).includes(q))
+   .sort((a,b)=>(b.hours>0)-(a.hours>0)||b.key.localeCompare(a.key,undefined,{numeric:true}));
+  $('fy-add-list').innerHTML=list.length?'<table class="fy-grid"><thead><tr><th>Sales order</th><th>Customer &amp; work</th><th>Worked h</th><th>SO value</th><th></th></tr></thead><tbody>'+list.slice(0,100).map(x=>'<tr><td><b>'+e(x.key)+'</b><small>'+e(x.j.order.day||'')+'</small></td><td><div>'+e(x.name)+'</div><small>'+e(x.j.order.title||x.j.liveJob?.name||x.j.order.ref||'')+'</small></td><td>'+fmt(x.hours)+'</td><td>'+cash(x.value)+'</td><td><button type="button" class="btn sm pri" data-fy-add="'+e(x.key)+'">Add</button></td></tr>').join('')+'</tbody></table>'+(list.length>100?'<p class="muted">Showing 100 of '+list.length+'. Search to narrow it down.</p>':''):'<p class="muted" style="padding:12px">No other jobs match.</p>';
+ }
+ $('fy-add').onclick=()=>{if(!model)return;$('fy-add-q').value='';addList();$('fy-add-dlg').showModal();$('fy-add-q').focus()};
+ $('fy-add-q').oninput=addList;
+ $('fy-add-list').addEventListener('click',async ev=>{const b=ev.target.closest('[data-fy-add]');if(!b)return;b.disabled=true;
+  try{await setListed(b.dataset.fyAdd,true);toast(b.dataset.fyAdd+' added');addList()}catch(err){b.disabled=false;toast(err.message,5000)}});
  function jobList(){
   const q=norm($('fy-search').value), low=$('fy-min').value, high=$('fy-max').value, filter=$('fy-filter').value;
-  visible=model.jobs.filter(j=>j.order&&(!j.order.carry||j.revenue>0||packet.budgets?.[j.key]?.overrides?.revenue?.amount>0)).map(metrics).filter(x=>{
+  visible=model.jobs.filter(listed).map(metrics).filter(x=>{
    const j=x.j;
    return (!q||norm([x.key,x.name,j.order.ref,j.order.title,j.order.project,j.order.address,j.order.rep,...(j.order.items||[]),...Object.values(model.source.invoices||{}).filter(v=>v.codes.includes(j.key)).map(v=>v.number),j.liveJob?.name,j.order.status,...j.rows.map(r=>r.site)].join(' ')).includes(q))
     &&(!low||x.value!=null&&x.value>=+low)&&(!high||x.value!=null&&x.value<=+high)
@@ -200,14 +218,14 @@ if(typeof document!=='undefined')(()=>{
    return direction*(typeof x==='string'?x.localeCompare(y,undefined,{numeric:true}):x-y)||a.key.localeCompare(b.key);
   });
   const sum=k=>visible.reduce((n,x)=>n+(x[k]||0),0);
-  $('fy-note').textContent=low&&high&&+low>+high?'Minimum exceeds maximum.':visible.length+' jobs   ·   SO '+cash(sum('value'))+'   ·   FY invoiced '+cash(sum('revenue'))+'   ·   '+fmt(sum('hours'))+' job hours (including '+fmt(visible.reduce((sum,x)=>sum+x.j.prior,0))+' before FY)   ·   '+visible.filter(x=>x.j.order.carry).length+' carryovers';
+  $('fy-note').textContent=low&&high&&+low>+high?'Minimum exceeds maximum.':visible.length+' jobs (cost sheet uploaded or added by hand)   ·   SO '+cash(sum('value'))+'   ·   FY invoiced '+cash(sum('revenue'))+'   ·   '+fmt(sum('hours'))+' job hours (including '+fmt(visible.reduce((sum,x)=>sum+x.j.prior,0))+' before FY)   ·   '+visible.filter(x=>x.j.order.carry).length+' carryovers';
   const pageRows=pickRows(visible.map(x=>({search:q,cells:x})));
   const keys=Object.keys(columns);
   const sortButton=(k,title)=>'<button data-sort="'+k+'">'+title+(sortKey===k?direction>0?' ↑':' ↓':'')+'</button>';
   body.innerHTML='<table class="fy-grid"><thead><tr>'+keys.map(k=>{
    const active=sortKey===k||(k==='key'&&sortKey==='day');
    return '<th aria-sort="'+(active?direction>0?'ascending':'descending':'none')+'">'+sortButton(k,columns[k])+(k==='key'?'<br>'+sortButton('day','Order date'):'')+'</th>';
-  }).join('')+'</tr></thead><tbody>'+pageRows.map(x=>{
+  }).join('')+'<th class="noprint"></th></tr></thead><tbody>'+pageRows.map(x=>{
    const j=x.j;
    return '<tr data-open="'+e(x.key)+'">'+keys.map(k=>{
     let cell=cash(x[k]);
@@ -219,8 +237,8 @@ if(typeof document!=='undefined')(()=>{
     if(k==='labour'&&j.missing)cell='<small class="fy-warn">Rate required</small>';
     if(k==='material'&&x.material==null&&j.matIssues)cell='<small class="fy-warn">Review</small>';
     return '<td class="'+(k==='hours'&&x.budget!=null&&x.hours>x.budget||k==='profit'&&x.profit<0?'fy-warn':'')+'">'+cell+'</td>';
-   }).join('')+'</tr>';
-  }).join('')+'</tbody></table>'+(!visible.length?'<p style="padding:12px">No jobs match these filters.</p>':costSummary(visible,true));
+   }).join('')+'<td class="noprint"><button type="button" class="btn sm fy-remove" data-fy-remove="'+e(x.key)+'" title="Remove '+e(x.key)+' from this list">✕</button></td></tr>';
+  }).join('')+'</tbody></table>'+(!visible.length?'<p style="padding:12px">'+(model.jobs.some(listed)?'No jobs match these filters.':'No jobs on the list yet. Upload a cost sheet on a job or press <b>+ Add jobs</b>.')+'</p>':costSummary(visible,true));
  }
  function draw(){
   if(!model)return;
@@ -236,6 +254,7 @@ if(typeof document!=='undefined')(()=>{
   $('fy-filterbar').querySelectorAll('label').forEach(el=>el.hidden=mode!=='jobs');
   $('fy-filterbar').querySelectorAll('label').forEach(el=>el.style.display=mode==='jobs'?'grid':'none');
   $('fy-export').classList.toggle('hidden',mode!=='jobs');
+  $('fy-add').classList.toggle('hidden',mode!=='jobs');
   if(mode==='jobs')return jobList();
   if(mode==='people'){
    cols=['Employee','Regular h','OT h','Double OT h','Historical h','Live h','Total h','Indirect / unallocated h','Labour cost'];
@@ -390,7 +409,10 @@ if(typeof document!=='undefined')(()=>{
   catch(err){toast('Export failed: '+err.message,5000)}
  };
  $('fy-detail').addEventListener('click',ev=>{const b=ev.target.closest('[data-fy-action]');if(b){ev.preventDefault();$('fy-detail').close();edit(b.dataset.fyAction,b.dataset.fyKey)}});
- root.addEventListener('click',ev=>{
+ root.addEventListener('click',async ev=>{
+  const rm=ev.target.closest('[data-fy-remove]');
+  if(rm){const k=rm.dataset.fyRemove;if(!confirm('Remove '+k+' from the Productivity list? Its cost sheet and figures are kept, and you can add it back with + Add jobs.'))return;
+   rm.disabled=true;try{await setListed(k,false);toast(k+' removed from the list')}catch(err){rm.disabled=false;toast(err.message,5000)}return}
   const row=ev.target.closest('[data-open]');if(row){details(row.dataset.open);return}
   const b=ev.target.closest('button');if(!b)return;
   if(b.dataset.sort){direction=sortKey===b.dataset.sort?-direction:b.dataset.sort==='day'?-1:1;sortKey=b.dataset.sort;page=0;draw()}
