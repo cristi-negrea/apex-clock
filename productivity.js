@@ -206,6 +206,13 @@ if(typeof document!=='undefined')(()=>{
  // The list shows jobs with a cost sheet, plus jobs added by hand, minus jobs removed by hand.
  const hasSheet=j=>!!(packet.budgets?.[j.key]?.sheet||j.liveJob?.estimate)?.sheets?.some(s=>s.used);
  const listed=j=>{if(!j.order||j.key==='unallocated'||j.key==='indirect')return false;const l=packet.budgets?.[j.key]?.listed;return l===true||(l!==false&&hasSheet(j))};
+ const jobsListed=j=>!!packet.budgets?.[j.key]?.jobs_listed;
+ async function setJobsListed(k,on){
+  await rpc('clock_jobs_list',{p_code:CODE,p_job:k,p_listed:on});
+  ((packet.budgets??={})[k]??={}).jobs_listed=on;
+  document.dispatchEvent(new CustomEvent('jobsListChanged',{detail:{job:k,listed:on}}));
+  draw();
+ }
  async function setListed(k,on){
   await rpc('clock_fy_list',{p_code:CODE,p_job:k,p_listed:on});
   ((packet.budgets??={})[k]??={}).listed=on;draw();
@@ -258,7 +265,7 @@ if(typeof document!=='undefined')(()=>{
     if(k==='material'&&x.usesStock)cell+='<small>Zoho stock</small>';
     if(k==='material'&&x.material==null&&(j.matIssues||j.stock))cell='<small class="fy-warn">Review</small>';
     return '<td class="'+(k==='hours'&&x.budget!=null&&x.hours>x.budget||k==='profit'&&x.profit<0?'fy-warn':'')+'">'+cell+'</td>';
-   }).join('')+'<td class="noprint"><button type="button" class="btn sm fy-remove" data-fy-remove="'+e(x.key)+'" title="Remove '+e(x.key)+' from this list">✕</button></td></tr>';
+   }).join('')+'<td class="noprint"><button type="button" class="btn sm '+(jobsListed(j)?'':'pri')+'" data-fy-jobs="'+e(x.key)+'" title="'+(jobsListed(j)?'Undo the manual Jobs inclusion. Other eligibility still applies.':'Add this job to the Jobs tab')+'">'+(jobsListed(j)?'✓ Jobs':'+ Jobs')+'</button> <button type="button" class="btn sm fy-remove" data-fy-remove="'+e(x.key)+'" title="Remove '+e(x.key)+' from this list">✕</button></td></tr>';
   }).join('')+'</tbody></table>'+(!visible.length?'<p style="padding:12px">'+(model.jobs.some(listed)?'No jobs match these filters.':'No jobs on the list yet. Upload a cost sheet on a job or press <b>+ Add jobs</b>.')+'</p>':costSummary(visible,true));
  }
  function draw(){
@@ -318,6 +325,11 @@ if(typeof document!=='undefined')(()=>{
   detailKey=k;
   const x=metrics(j),est=x.est,box=$('fy-detail-body'),modal=$('fy-detail');
   $('fy-detail-title').textContent=label(k);
+  const jobsToggle=$('fy-jobs-toggle'),pinned=jobsListed(j);
+  jobsToggle.textContent=pinned?'Undo Add to Jobs':'Add to Jobs';
+  jobsToggle.title=pinned?'Remove the manual Jobs inclusion. Scheduled or in-stock jobs remain visible.':'Keep this job in the Jobs tab even without scheduled hours or stock.';
+  jobsToggle.classList.toggle('pri',!pinned);
+  jobsToggle.onclick=async()=>{jobsToggle.disabled=true;try{await setJobsListed(k,!pinned);details(k);toast((pinned?'Manual Jobs inclusion removed for ':'Added to Jobs: ')+k)}catch(err){jobsToggle.disabled=false;toast(err.message,5000)}};
   const rows=[],compare=(title,a,b,unit=cash,lower=true)=>{
    const diff=a==null||b==null?null:unit===cash?(valueCents(b)-valueCents(a))/100:b-a;
    rows.push([title,unit(a),unit(b),diff==null?'—':'<span style="color:'+(!diff?'inherit':(diff>0)===lower?'#ad4527':'#137452')+'">'+(diff>0?'+':'')+unit(diff)+'</span>']);
@@ -433,6 +445,8 @@ if(typeof document!=='undefined')(()=>{
  };
  $('fy-detail').addEventListener('click',ev=>{const b=ev.target.closest('[data-fy-action]');if(b){ev.preventDefault();$('fy-detail').close();edit(b.dataset.fyAction,b.dataset.fyKey)}});
  root.addEventListener('click',async ev=>{
+  const jobs=ev.target.closest('[data-fy-jobs]');
+  if(jobs){const k=jobs.dataset.fyJobs,j=model.jobs.find(x=>x.key===k),on=!jobsListed(j);jobs.disabled=true;try{await setJobsListed(k,on);toast((on?'Added to Jobs: ':'Manual Jobs inclusion removed for ')+k)}catch(err){jobs.disabled=false;toast(err.message,5000)}return}
   const rm=ev.target.closest('[data-fy-remove]');
   if(rm){const k=rm.dataset.fyRemove;if(!confirm('Remove '+k+' from the Productivity list? Its cost sheet and figures are kept, and you can add it back with + Add jobs.'))return;
    rm.disabled=true;try{await setListed(k,false);toast(k+' removed from the list')}catch(err){rm.disabled=false;toast(err.message,5000)}return}

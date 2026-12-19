@@ -5,7 +5,7 @@ source={'orders':{'SG-11137':{'status':'invoiced','name':'Synthetic customer','v
  'hours':{'entry1':{'person':'Alex Example','day':'2026-11-05','start':'2026-11-05T07:00:00-05:00','end':'2026-11-05T16:00:00-05:00','company':'Apex Group','site':'AP-1','reg':8,'ot':1,'double':0,'break_min':60,'codes':[],'ap':['AP-1']}},
  'projects':{'AP-1':['SG-11137']}}
 packet={'source':source,'mappings':[],'rates':[]}
-data={'techs':[{'id':1,'name':'Alex Example','active':True}],'subs':[],'jobs':[{'id':2,'name':'Demo','active':True,'zoho_number':'SG-11137'}],'tech_time':[],'punches':[],'shifts':[],'open_tech_time':[],'events':[]}
+data={'techs':[{'id':1,'name':'Alex Example','active':True}],'subs':[],'jobs':[{'id':2,'name':'Demo','active':True,'zoho_number':'SG-11137'},{'id':12,'name':'Manual only','active':False,'zoho_number':'SG-12','stock_items':[]}],'tech_time':[],'punches':[],'shifts':[],'open_tech_time':[],'events':[]}
 source['orders']['SG-11137']['title']='Synthetic screens'
 source['orders']['SG-12']=dict(name='Another',status='confirmed',day='2026-07-01',value=5000)
 source['orders']['SG-13']=dict(name='Large',status='confirmed',day='2026-07-01',value=50001)
@@ -40,6 +40,10 @@ def handle(route):
   a=route.request.post_data_json
   packet.setdefault('budgets',{}).setdefault(a['p_job'],{})['listed']=a['p_listed']
   resp={'ok':True,'listed':a['p_listed']}
+ if url.endswith('clock_jobs_list'):
+  a=route.request.post_data_json
+  packet.setdefault('budgets',{}).setdefault(a['p_job'],{})['jobs_listed']=a['p_listed']
+  resp={'ok':True,'listed':a['p_listed']}
  if url.endswith('clock_fy_productivity_edit'):
   a=route.request.post_data_json
   if a['p_kind']=='rate':packet['rates'].append(dict(person=a['p_key'],**a['p_value']))
@@ -67,6 +71,20 @@ with sync_playwright() as pw:
  page.click('#fy-add-dlg button:text("Done")')
  assert all(packet['budgets'][k]['listed'] is True for k in ['SG-11137','SG-13','SG-12'])
  assert order_ids()==['SG-11137','SG-13','SG-12']
+ # Manual Jobs inclusion is independent from Productivity listing and survives tab changes.
+ page.click('[data-fy-jobs="SG-12"]')
+ assert packet['budgets']['SG-12']['jobs_listed'] is True
+ page.click('[data-tab=match]')
+ page.wait_for_selector('[data-active-row][data-job-id="12"]',timeout=5000)
+ assert 'Added manually' in page.inner_text('[data-active-row][data-job-id="12"]')
+ page.click('[data-tab=productivity]')
+ page.wait_for_selector('[data-fy-jobs="SG-12"]')
+ page.click('[data-fy-jobs="SG-12"]')
+ assert packet['budgets']['SG-12']['jobs_listed'] is False
+ page.click('[data-tab=match]')
+ page.wait_for_selector('#jh-list')
+ assert page.locator('[data-active-row][data-job-id="12"]').count()==0
+ page.click('[data-tab=productivity]')
  page.click('[data-sort=day]')
  assert order_ids()==['SG-12','SG-13','SG-11137']
  page.click('[data-sort=key]')

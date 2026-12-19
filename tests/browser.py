@@ -68,14 +68,29 @@ with sync_playwright() as p:
   dict(id=82,name='Old order',active=False,stock_items=[dict(name='Historical',qty=0,value=3661.27)]),
   dict(id=83,name='Empty job',active=True,stock_items=[dict(name='Empty',qty='0',value=88)]),
   dict(id=84,name='Mixed job',active=True,stock_value=999,stock_items=[dict(name='In warehouse',qty='2',value=80.25),dict(name='On shelf',qty=1,value='20.10'),dict(name='Consumed',qty=0,value=898.65)]),
-  dict(id=85,name='Unpriced job',active=True,stock_items=[dict(name='Pending cost',qty=1,value=None)])
+  dict(id=85,name='Unpriced job',active=True,stock_items=[dict(name='Pending cost',qty=1,value=None)]),
+  dict(id=86,name='Inactive scheduled',active=False,stock_items=[])
+ ])
+ data['shifts'].extend([
+  dict(shift,id=11,job_id=84,job='Mixed job'),
+  dict(shift,id=12,job_id=86,job='Inactive scheduled')
  ])
  page.goto('http://127.0.0.1:8034/admin.html')
  page.wait_for_selector('#now-kpis .kpi')
  ready=page.inner_text('#now-ready')
  assert page.locator('#now-ready [data-schedjob]').count()==2,ready
  assert all(s in ready for s in ('Mixed job','In warehouse','On shelf','$100.35','Unpriced job','Review')),ready
- assert all(s not in ready for s in ('Closed stock','Old order','Empty job','Consumed')),ready
+ assert all(s not in ready for s in ('Closed stock','Old order','Empty job','Consumed','Inactive scheduled')),ready
+ today_ids=set(page.locator('#now-ready [data-jobopen],#now-jobs [data-jobopen]').evaluate_all('(nodes)=>nodes.map(n=>n.dataset.jobopen)'))
+ page.click('[data-tab=match]')
+ page.wait_for_selector('[data-active-row]')
+ jobs_ids=page.locator('[data-active-row]').evaluate_all('(rows)=>rows.map(r=>r.dataset.jobId)')
+ assert set(jobs_ids)=={'3','84','85','86'},jobs_ids
+ assert today_ids.issubset(set(jobs_ids)),(today_ids,jobs_ids)
+ assert page.locator('[data-active-row][data-job-id="84"]').count()==1
+ reasons=page.inner_text('#jh-list')
+ assert all(x in reasons for x in ('Scheduled','In stock')) and 'Empty job' not in reasons and 'Closed stock' not in reasons
+ data['shifts'][:]=[shift]
  del data['jobs'][1:]
  page.click('[data-tab=sheets]')
  page.wait_for_selector('tr[data-openperson]')
@@ -110,11 +125,10 @@ with sync_playwright() as p:
  page.wait_for_selector('#sheet-body .muted:has-text("Scheduled")')
  page.select_option('#period-choice','week')
  page.wait_for_selector('[data-decision=approve]')
- data['jobs'].append(dict(id=99,name='No punches yet',active=True,stock_items=[]))
+ data['jobs'].append(dict(id=99,name='Active only',active=True,stock_items=[]))
  page.click('[data-tab=match]')
- page.click('[data-active-row]:has-text("No punches yet")')
- page.wait_for_selector('#jd-file',state='attached')
- page.click('#jd-back')
+ page.wait_for_selector('#jh-list')
+ assert page.locator('[data-active-row]:has-text("Active only")').count()==0
  data['jobs'].pop()
  assert not errors
  print('smoke passed')

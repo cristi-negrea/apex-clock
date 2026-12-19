@@ -341,7 +341,7 @@ nav button.on{color:var(--navy);background:white}
   <section id="t-match" class="hidden">
     <div class="sbar noprint">
       <div class="sgrp">
-        <select id="jh-period"><option value="active" selected>Active jobs</option><option value="week">This week</option><option value="lastweek">Last week</option><option value="month">This month</option><option value="lastmonth">Last month</option><option value="year">This year</option><option value="lastyear">Last year</option><option value="all">All time</option><option value="custom">Custom…</option></select>
+        <select id="jh-period"><option value="active" selected>Jobs</option><option value="week">This week</option><option value="lastweek">Last week</option><option value="month">This month</option><option value="lastmonth">Last month</option><option value="year">This year</option><option value="lastyear">Last year</option><option value="all">All time</option><option value="custom">Custom…</option></select>
         <span id="jh-custom" class="hidden"><input type="date" id="jh-from"> – <input type="date" id="jh-to"></span>
         <b id="jh-label" class="slabel"></b>
       </div>
@@ -353,7 +353,7 @@ nav button.on{color:var(--navy);background:white}
       </div>
     </div>
     <div id="wiw-review" aria-live="polite"></div>
-    <div id="active-bar" class="bar noprint"><select id="active-filter" aria-label="Job filter"><option value="">All active</option><option value="missing">Missing budget</option><option value="new">No hours</option><option value="over">Over budget</option></select><input type="number" id="active-min" placeholder="SO min (KYD)"><input type="number" id="active-max" placeholder="SO max (KYD)"></div>
+    <div id="active-bar" class="bar noprint"><select id="active-filter" aria-label="Job filter"><option value="">All jobs</option><option value="missing">Missing budget</option><option value="new">No hours</option><option value="over">Over budget</option></select><input type="number" id="active-min" placeholder="SO min (KYD)"><input type="number" id="active-max" placeholder="SO max (KYD)"></div>
     <div class="card hidden" id="jh-rates">
       <h2>Overtime rules</h2>
       <p class="muted" style="margin-top:0">Each job's labour rate comes from its cost sheet (labour ÷ labour hours, usually $45/h). The default rate is only used for jobs without a cost sheet.</p>
@@ -550,7 +550,7 @@ nav button.on{color:var(--navy);background:white}
 
 <dialog id="fy-add-dlg" style="width:min(92vw,760px);max-height:88vh;overflow:auto"><form method="dialog"><div class="row" style="gap:8px;align-items:center"><h3 style="flex:1;margin:0">Add jobs to Productivity</h3><button class="btn sm" value="close">Done</button></div><p class="muted" style="margin:6px 0">Jobs with a cost sheet are listed automatically. Add any other job here; jobs with worked hours come first.</p><input id="fy-add-q" type="search" placeholder="Search sales order, customer, quote or site" style="width:100%;margin-bottom:8px" aria-label="Search jobs to add"><div id="fy-add-list"></div></form></dialog>
 <dialog id="fy-dialog"><form class="form" method="dialog"><h3 id="fy-dialog-title"></h3><label>Allocation<select id="fy-map-value"></select></label><div class="row"><button class="btn" value="cancel">Cancel</button><button type="button" class="btn pri" id="fy-map-save">Save</button></div></form></dialog>
-<dialog id="fy-detail" style="width:min(90vw,950px);max-height:90vh;overflow:auto"><form method="dialog"><div class="row" style="flex-wrap:wrap;gap:8px"><h3 id="fy-detail-title" style="flex:1"></h3><button type="button" class="btn sm" id="fy-report-xlsx" title="Download this job's productivity report as an Excel workbook">Export Excel</button><button type="button" class="btn sm" id="fy-report-pdf" title="Download this job's productivity report as a PDF">Export PDF</button><button class="btn">Close</button></div></form><div id="fy-detail-body"></div></dialog>
+<dialog id="fy-detail" style="width:min(90vw,950px);max-height:90vh;overflow:auto"><form method="dialog"><div class="row" style="flex-wrap:wrap;gap:8px"><h3 id="fy-detail-title" style="flex:1"></h3><button type="button" class="btn sm pri" id="fy-jobs-toggle">Add to Jobs</button><button type="button" class="btn sm" id="fy-report-xlsx" title="Download this job's productivity report as an Excel workbook">Export Excel</button><button type="button" class="btn sm" id="fy-report-pdf" title="Download this job's productivity report as a PDF">Export PDF</button><button class="btn">Close</button></div></form><div id="fy-detail-body"></div></dialog>
 <div class="toast" id="toast"></div>
 
 <script src="common.js"></script>
@@ -1107,7 +1107,7 @@ const withImported = (list, from, to) => addImportedHours(list, WIWSEGS, { from,
 async function fetchJobHours(force) {
   if (ALLJ && !force && Date.now() - ALLJ_AT < 300000) return ALLJ;
   await loadLabour();
-  const [r, packet] = await Promise.all([rpc('clock_admin_data', { p_code: CODE, p_from: '2024-01-01T00:00:00' + TZ_OFFSET, p_to: addDays(today(), 1) + 'T00:00:00' + TZ_OFFSET }),
+  const [r, packet] = await Promise.all([rpc('clock_admin_data', { p_code: CODE, p_from: '2024-01-01T00:00:00' + TZ_OFFSET, p_to: addDays(today(), 366) + 'T00:00:00' + TZ_OFFSET }),
     !force && WIWPK && Date.now() - WIWPK_AT < 300000 ? WIWPK : rpc('clock_fy_productivity', { p_code: CODE }).then(pk => { WIWPK = pk; WIWPK_AT = Date.now(); return pk; }).catch(e => { WIWERR = e.message; return null; })]);
   if (r.jobs) D.jobs = r.jobs;
   ALLR = r; WIWSEGS = []; WIWMAX = "";
@@ -1163,20 +1163,31 @@ async function loadJobHours() {
   renderJobList();
 }
 let activeSort='left', activeDir=1, activeRows=[];
+const jobsListKey = r => r.zoho_number || 'job:' + r.id;
+const manuallyInJobs = r => !!WIWPK?.budgets?.[jobsListKey(r)]?.jobs_listed;
+function jobsListReasons(r) {
+  const scheduled = (ALLR?.shifts || []).some(s => s.job_id === r.id);
+  const stock = schedulingStock(r);
+  const manual = manuallyInJobs(r);
+  return { scheduled, stock, manual, any: scheduled || !!stock || manual };
+}
 function activeBoard(){
  const q=$('jh-q').value.trim().toLowerCase(),filter=$('active-filter').value;
  const min=$('active-min').value,max=$('active-max').value;
- activeRows=D.jobs.filter(r=>r.active).map(r=>{
+ activeRows=D.jobs.map(r=>{
+   const reasons=jobsListReasons(r);
+   if(!reasons.any)return null;
    const j=ALLJ.get(r.id)||{job:r.name,job_id:r.id,hours:0,wiw:0,reg:0,ot:0,cost:0,people:new Map(),days:new Map(),segs:[]};
    const e=estOf(r),budget=e?.labour_hrs??null,wiw=j.wiw||0;
-   return {r,j,stock:schedulingStock(r),so:r.zoho_number||'',name:r.name,value:jobValue(r),budget,wiw,clock:j.hours-wiw,worked:j.hours,left:budget==null?null:budget-j.hours};
- }).filter(x=>(!q||[x.so,x.name,x.r.zoho_name,x.r.description].join(' ').toLowerCase().includes(q))&&(!min||x.value!=null&&x.value>=+min)&&(!max||x.value!=null&&x.value<=+max)&&(!filter|| (filter==='missing'?x.budget==null:filter==='over'?x.left<0:!x.worked)))
+   return {r,j,reasons,stock:reasons.stock,so:r.zoho_number||'',name:r.name,value:jobValue(r),budget,wiw,clock:j.hours-wiw,worked:j.hours,left:budget==null?null:budget-j.hours};
+ }).filter(Boolean).filter(x=>(!q||[x.so,x.name,x.r.zoho_name,x.r.description].join(' ').toLowerCase().includes(q))&&(!min||x.value!=null&&x.value>=+min)&&(!max||x.value!=null&&x.value<=+max)&&(!filter|| (filter==='missing'?x.budget==null:filter==='over'?x.left<0:!x.worked)))
  .sort((a,b)=>{const x=a[activeSort],y=b[activeSort];return x==null||y==null?(x==null)-(y==null):activeDir*(typeof x==='string'?x.localeCompare(y,undefined,{numeric:true}):x-y)});
  const columns={so:'Sales order',name:'Job / customer',value:'SO value',budget:'Budget h',wiw:'When I Work',clock:'Clock',worked:'Worked h',left:'Remaining h'};
  const display=n=>n==null?'—':n.toFixed(2);
- $('jh-list').innerHTML='<p>'+activeRows.length+' active jobs · All recorded hours · '+activeRows.filter(x=>x.budget==null).length+' without budget · '+(WIWERR?'<b class="fy-warn">Imported hours unavailable. Refresh before scheduling.</b>':'Latest When I Work entry '+esc(WIWMAX||'—'))+'</p>'+
+ const reasonTags=x=>[x.reasons.scheduled?'<small class="tag">Scheduled</small>':'',x.stock?'<small class="tag stock">In stock · '+(x.stock.value!=null?money(x.stock.value):'Review')+'</small>':'',x.reasons.manual?'<small class="tag">Added manually</small>':''].join('');
+ $('jh-list').innerHTML='<p>'+activeRows.length+' jobs · Scheduled, in stock, or added from Productivity · '+activeRows.filter(x=>x.budget==null).length+' without budget · '+(WIWERR?'<b class="fy-warn">Imported hours unavailable. Refresh before scheduling.</b>':'Latest When I Work entry '+esc(WIWMAX||'—'))+'</p>'+
  '<div class="card" style="padding:0;overflow:auto"><table class="fy-grid"><thead><tr>'+Object.entries(columns).map(([k,t])=>'<th><button data-asort="'+k+'">'+t+(activeSort===k?activeDir>0?' ↑':' ↓':'')+'</button></th>').join('')+'</tr></thead><tbody>'+
- activeRows.map((x,i)=>'<tr data-active-row="'+i+'" style="cursor:pointer"><td><button class="personlink">'+esc(x.so||'Open')+'</button></td><td><b>'+esc(x.name)+'</b>'+(x.stock?'<small class="tag stock">In stock · '+(x.stock.value!=null?money(x.stock.value):'Review')+'</small>':'')+'<small>'+esc(x.r.zoho_name||x.r.description||'')+'</small></td><td>'+(x.value==null?'—':money(x.value))+'</td><td>'+(x.budget==null?'<button class="btn sm">Add sheet</button>':display(x.budget))+'</td><td>'+display(x.wiw)+'</td><td>'+display(x.clock)+'</td><td>'+display(x.worked)+'</td><td class="'+(x.left<0?'fy-warn':'')+'"><b>'+display(x.left)+'</b></td></tr>').join('')+'</tbody></table></div>';
+ activeRows.map((x,i)=>'<tr data-active-row="'+i+'" data-job-id="'+x.r.id+'" style="cursor:pointer"><td><button class="personlink">'+esc(x.so||'Open')+'</button></td><td><b>'+esc(x.name)+'</b>'+reasonTags(x)+'<small>'+esc(x.r.zoho_name||x.r.description||'')+'</small></td><td>'+(x.value==null?'—':money(x.value))+'</td><td>'+(x.budget==null?'<button class="btn sm">Add sheet</button>':display(x.budget))+'</td><td>'+display(x.wiw)+'</td><td>'+display(x.clock)+'</td><td>'+display(x.worked)+'</td><td class="'+(x.left<0?'fy-warn':'')+'"><b>'+display(x.left)+'</b></td></tr>').join('')+'</tbody></table></div>';
 }
 $('jh-list').addEventListener('click',ev=>{
  const b=ev.target.closest('[data-asort]'),row=ev.target.closest('[data-active-row]');
@@ -1184,6 +1195,12 @@ $('jh-list').addEventListener('click',ev=>{
  if(row)openJobDetail(activeRows[row.dataset.activeRow].j,true);
 });
 for(const k of ['active-min','active-max','active-filter'])$(k).oninput=()=>{if(ALLJ)activeBoard()};
+document.addEventListener('jobsListChanged',ev=>{
+ const {job,listed}=ev.detail||{}; if(!job)return;
+ const budgets=(WIWPK??={budgets:{}}).budgets??={};
+ (budgets[job]??={}).jobs_listed=!!listed;
+ if(ALLJ&&$('jh-period').value==='active')activeBoard();
+});
 $('sync-clock').onclick=()=>loadJobHours();
 
 function renderJobList() {
