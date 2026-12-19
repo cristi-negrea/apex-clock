@@ -282,6 +282,7 @@ if(typeof document!=='undefined')(()=>{
    rows.push([title,unit(a),unit(b),diff==null?'—':'<span style="color:'+(!diff?'inherit':(diff>0)===lower?'#ad4527':'#137452')+'">'+(diff>0?'+':'')+unit(diff)+'</span>']);
   };
   compare('Hours worked',x.budget,x.hours,fmt);
+  if(est?.labour!=null&&x.budget)rows[rows.length-1][1]+=' <small class="muted" title="Cost sheet labour ÷ hours">('+cash(est.labour/x.budget)+'/h)</small>';
   compare('Labour cost',est?.labour,x.labour);
   compare('Landed materials',est?.landed,x.material);
   compare('Consumables',est?.bucking,x.consumables);
