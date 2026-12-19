@@ -23,4 +23,13 @@ begin
  assert jsonb_array_length(r->'rates')=2;
  assert jsonb_array_length(r->'mappings')=2;
 end $$;
+\ir ../supabase/migrations/202612190002_clock_job_budget.sql
+do $$ begin
+ assert public.clock_fy_budget('wrong','SG-1','{}') ? 'error';
+ assert public.clock_fy_budget('fixture','SG-1','{"sheets":[]}') ? 'error';
+ assert public.clock_fy_budget('fixture','SG-1','{"sheets":[{"used":true}]}') ? 'ok';
+ assert public.clock_fy_budget('fixture','SG-1','{"other":20}') ? 'ok';
+ assert public.clock_fy_productivity('fixture')->'budgets'->'SG-1'->'sheet'->'sheets'->0->>'used'='true';
+ assert not has_table_privilege('anon','apexclock.fy_job_budget','select');
+end $$;
 rollback;

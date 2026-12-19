@@ -163,6 +163,32 @@
 tr[data-openperson]:hover td{background:#f0f7fd}button:disabled{opacity:.55;cursor:default}
 .personlink{background:none;border:0;color:#15618a;cursor:pointer;font:inherit;font-weight:600;padding:2px}
 nav button.on{color:var(--navy);background:white}
+#fy-filterbar{display:flex;align-items:end;gap:8px;flex-wrap:wrap;margin:14px 0 8px}
+#fy-filterbar label{display:grid;gap:4px;color:#526579;font-size:12px}
+#fy-search{flex:1;min-width:180px;height:36px}
+#fy-filterbar input[type=number]{width:120px;height:36px}
+#fy-modes .on{color:white;background:var(--navy)}
+#fy-content{padding:0;max-height:65vh}
+.fy-grid{font-size:13px;font-variant-numeric:tabular-nums}
+.fy-grid :is(th,td),#fy-detail td{vertical-align:middle;padding:8px}
+.fy-grid :is(th,td):nth-child(n+3),#fy-detail :is(th,td):not(:first-child){text-align:right}
+.fy-grid th button{font:inherit;color:#39536a;border:0;background:none;padding:5px 0;cursor:pointer}
+.fy-grid tr[data-open]{cursor:pointer}
+.fy-grid tr[data-open]:hover{background:#eef7ff}
+.fy-grid td:first-child small{display:block}.fy-grid td:nth-child(2) :is(div,small){max-width:clamp(160px,23vw,400px);overflow:hidden;text-overflow:ellipsis;display:block}
+.fy-grid small,#fy-detail small{color:#627385;font-size:12px}
+.fy-warn,#fy-error,.fy-grid .fy-warn{color:#a2481b}
+.fy-link{color:#175f91;cursor:pointer}
+#fy-detail{width:min(96vw,1050px)!important}
+#fy-detail form:first-child .row,.fy-sheet{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+#fy-detail details{padding:10px 0;border-top:1px solid var(--line)}
+#fy-detail summary{font-weight:600}
+#fy-detail input[type=number]{width:145px}
+.fy-sheet{background:#eef5fb;padding:12px;border-radius:8px;margin-bottom:10px}
+#fy-preview:not(:empty){width:100%;display:grid;gap:6px}
+#fy-error{position:sticky;bottom:0;background:white}
+#fy-detail .kpi .v{font-size:20px}
+#fy-note{font-size:13px}
 </style>
 </head>
 <body>
@@ -342,7 +368,10 @@ nav button.on{color:var(--navy);background:white}
   <div class="row noprint" id="fy-modes" style="flex-wrap:wrap;gap:5px">
    <button class="btn" data-fy-mode="jobs">Jobs</button><button class="btn" data-fy-mode="people">Employees</button><button class="btn" data-fy-mode="allocation">Hours allocation</button><button class="btn" data-fy-mode="held">Held hours</button><button class="btn" data-fy-mode="material">Material review</button><button class="btn" data-fy-mode="invoice">Invoice review</button>
   </div>
-  <p id="fy-note" class="muted"></p><input id="fy-search" type="search" placeholder="Search job, employee or site">
+  <div id="fy-filterbar">
+<input id="fy-search" type="search" aria-label="Search" placeholder="Search sales order, customer, quote or site">
+<label>Show<select id="fy-filter"><option value="">All jobs</option><option value="current">Created this FY</option><option value="carry">Carryovers</option><option value="invoiced">Invoiced</option><option value="confirmed">Confirmed</option><option value="partially_invoiced">Partially invoiced</option><option value="missing">No cost sheet</option><option value="over">Over hours</option><option value="rates">Rates required</option></select></label>
+<label>SO min (KYD)<input id="fy-min" type="number" step="0.01" min="0" placeholder="Min"></label><label>SO max (KYD)<input id="fy-max" type="number" step="0.01" min="0" placeholder="Max"></label><button class="btn" id="fy-reset">Clear</button></div><p id="fy-note" class="muted"></p>
   <div id="fy-content" class="card"></div>
   <div class="row noprint"><button class="btn sm" id="fy-prev">Previous</button><span id="fy-page-label"></span><button class="btn sm" id="fy-next">Next</button></div>
  </section>

@@ -6,6 +6,9 @@ source={'orders':{'SG-11137':{'status':'invoiced','name':'Synthetic customer','v
  'projects':{'AP-1':['SG-11137']}}
 packet={'source':source,'mappings':[],'rates':[]}
 data={'techs':[{'id':1,'name':'Alex Example','active':True}],'subs':[],'jobs':[{'id':2,'name':'Demo','active':True,'zoho_number':'SG-11137'}],'tech_time':[],'punches':[],'shifts':[],'open_tech_time':[],'events':[]}
+source['orders']['SG-11137']['title']='Synthetic screens'
+source['orders']['SG-12']=dict(name='Another',status='confirmed',day='2026-07-01',value=5000)
+source['orders']['SG-13']=dict(name='Large',status='confirmed',day='2026-07-01',value=50001)
 def handle(route):
  url=route.request.url
  if url.startswith('http://127.0.0.1:'):return route.continue_()
@@ -39,6 +42,29 @@ with sync_playwright() as pw:
  page.click('[data-tab=productivity]')
  assert '$95.00' in page.inner_text('#fy-content')
  assert '$5,182.16' in page.inner_text('#fy-content')
+ page.fill('#fy-search','screens')
+ page.click('[data-open="SG-11137"] td:nth-child(2)')
+ assert 'Synthetic screens' in page.inner_text('#fy-detail')
+ import openpyxl,io
+ wb=openpyxl.Workbook()
+ for row in [['Final material cost',1500],['Landed KYD',2500],['Labour',420,None,12],['Bucking',30],['Project total',7650]]:wb.active.append(row)
+ out=io.BytesIO();wb.save(out)
+ page.set_input_files('#fy-file',dict(name='test.xlsx',mimeType='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer=out.getvalue()))
+ page.click('#fy-preview button',timeout=5000)
+ page.wait_for_selector('#fy-detail-body :text("test.xlsx")',timeout=5000)
+ assert '$2,950.00' in page.inner_text('#fy-detail')
+ assert '3.00' in page.inner_text('#fy-detail')
+ page.fill('#fy-adjust input[name=other]','25')
+ page.click('#fy-adjust button')
+ page.wait_for_selector('#fy-detail-body :text("$2,489.84")',timeout=5000)
+ page.keyboard.press('Escape')
+ page.fill('#fy-search','')
+ page.fill('#fy-min','5000')
+ page.fill('#fy-max','50000')
+ assert page.locator('[data-open]').count()==2
+ assert page.locator('[data-open]').first.get_attribute('data-open')=='SG-11137'
+ page.click('[data-sort=value]')
+ assert page.locator('[data-open]').first.get_attribute('data-open')=='SG-12'
  page.click('[data-fy-mode=allocation]')
  page.fill('#fy-search','')
  page.click('[data-fy-action=entry]')
