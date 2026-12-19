@@ -1,0 +1,19 @@
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),vm=require('node:vm');
+const ctx=vm.createContext({console,Date,Intl,Map,Set});
+vm.runInContext(fs.readFileSync('common.js','utf8')+'\n'+fs.readFileSync('report.js','utf8')+'\n'+fs.readFileSync('productivity.js','utf8')+'\nthis.fy=FYProductivity;',ctx);
+const {fy}=ctx;
+const r=(person,site,day,reg,ot=0,dbl=0,company='Apex Group')=>({person,site,day,reg,ot,double:dbl,company,codes:fy.refs(site),ap:fy.refs(site,'AP'),break_min:60,start:day+'T07:00:00-05:00',end:day+'T16:00:00-05:00'});
+const packet={source:{orders:{'SG-11137':{status:'invoiced',name:'Demo',day:'2026-11-04',value:7647},'SG-7':{status:'void',value:100}},
+ invoices:{a:{codes:['SG-11137'],value:7647,lines:[]}},
+ materials:{one:{codes:['SG-11137'],cost:2369.84,status:'matched'}},
+ projects:{'AP-1':['SG-11137'],'AP-2':['SG-11137','SG-3']},
+ hours:{a:r('Lead','SG-11137','2026-11-05',8,2,1),b:r('LEAD','AP-1','2026-11-06',8),c:r('Lead','SG-11137','2026-11-07',8),d:r('Other','AP-2','2026-11-05',4),e:r('Lead','SG-11137','2026-11-08',8,0,0,'G-Tech'),f:r('Lead','SG-11137','2026-11-09',8,0,0,'No Schedule'),g:{...r('Lead','SG-11137','2026-11-10',3),conflict:true}}},mappings:[],rates:[]};
+const live={techs:[{id:1,name:'Lead'}],subs:[],jobs:[{id:2,name:'Demo',zoho_number:'SG-11137'}],tech_time:[{id:1,tech_id:1,job_id:2,job:'Demo',job_so:'SG-11137',start_at:'2026-11-07T07:00:00-05:00',end_at:'2026-11-07T16:00:00-05:00',break_min:60}],punches:[],shifts:[]};
+let calc=()=>fy.model(packet,live,{ot_day:8,ot_week:40},'2026-12-19'), m=calc(), j=()=>m.jobs.find(j=>j.key==='SG-11137');
+assert.equal(j().material,2369.84);assert.equal(j().revenue,7647);assert.equal(j().historical,19);assert.equal(j().live,8);assert.equal(j().missing,27);assert.equal(m.held.length,4);assert.equal(m.jobs.find(j=>j.key==='unallocated').historical,4);assert.equal(m.jobs.some(j=>j.key==='SG-7'),false);
+packet.rates=[{person:'tech:1',effective:'2026-04-01',rate:10,ot:1.5,double_ot:2},{person:'tech:1',effective:'2026-11-06',rate:20,ot:1.5,double_ot:2}];m=calc();
+assert.equal(j().cost,130+160+160);assert.equal(j().missing,0);
+packet.mappings=[{kind:'site',source_key:'ap-2',target:'SG-11137'},{kind:'entry',source_key:'f',target:'SG-11137'}];m=calc();assert.equal(j().historical,31);assert.equal(j().missing,4);assert.equal(m.held.length,3);
+assert.equal(j().rows.find(r=>r.day==='2026-11-05'&&r.person==='Lead').break_min,60);
+console.log('FY allocation, AP ambiguity, exact material cost, live precedence, missing rates and effective rates passed');

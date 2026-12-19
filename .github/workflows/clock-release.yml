@@ -17,7 +17,7 @@ jobs:
           python - <<'PY'
           import urllib.request,time,pathlib
           paths={'':'index.html','admin':'admin.html'}
-          for file in ['common.js','planner.js','planning.js','office.js','attendance.js','report.js','performance.js','budget.js','workbook.js','offline.js','sw.js','manifest.json','clock.svg','inbox.js']:
+          for file in ['common.js','planner.js','planning.js','office.js','attendance.js','report.js','performance.js','budget.js','workbook.js','offline.js','sw.js','manifest.json','clock.svg','inbox.js','productivity.js']:
               if pathlib.Path(file).exists(): paths[file]=file
           for i in range(24):
               try:

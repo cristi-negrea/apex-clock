@@ -183,6 +183,7 @@ nav button.on{color:var(--navy);background:white}
     <button data-tab="sheets">Timesheets</button><button class="hidden" data-tab="shifts">Sub shifts</button>
     <button class="hidden" data-tab="techtime">Tech time</button>
     <button data-tab="match">Jobs</button>
+    <button data-tab="productivity">Productivity</button>
     <button data-tab="reports">Reports</button>
     <button data-tab="people">People &amp; setup</button>
     <button data-tab="settings">Settings</button>
@@ -335,7 +336,17 @@ nav button.on{color:var(--navy);background:white}
   </section>
 
   <!-- REPORTS -->
-  <section id="t-reports" class="hidden">
+  <section id="t-productivity" class="hidden">
+  <div class="row noprint" style="flex-wrap:wrap;gap:8px"><h2 style="margin:0">Productivity &amp; profitability</h2><button class="btn sm" id="fy-refresh">Refresh</button><button class="btn sm" id="fy-export">Export CSV</button></div>
+  <p id="fy-status" class="muted">Loading…</p><div class="kpis" id="fy-kpis"></div>
+  <div class="row noprint" id="fy-modes" style="flex-wrap:wrap;gap:5px">
+   <button class="btn" data-fy-mode="jobs">Jobs</button><button class="btn" data-fy-mode="people">Employees</button><button class="btn" data-fy-mode="allocation">Hours allocation</button><button class="btn" data-fy-mode="held">Held hours</button><button class="btn" data-fy-mode="material">Material review</button><button class="btn" data-fy-mode="invoice">Invoice review</button>
+  </div>
+  <p id="fy-note" class="muted"></p><input id="fy-search" type="search" placeholder="Search job, employee or site">
+  <div id="fy-content" class="card"></div>
+  <div class="row noprint"><button class="btn sm" id="fy-prev">Previous</button><span id="fy-page-label"></span><button class="btn sm" id="fy-next">Next</button></div>
+ </section>
+ <section id="t-reports" class="hidden">
     <div class="bar noprint">
       <label>Period<select id="r-period">
         <option value="today">Today</option><option value="yesterday">Yesterday</option>
@@ -373,6 +384,12 @@ nav button.on{color:var(--navy);background:white}
 
   <!-- SETTINGS -->
   <section id="t-settings" class="hidden">
+ <div class="card"><h3>FY productivity rates · KYD/hour</h3>
+ <p class="muted">Set a rate effective from a date. Applies to historical and live productivity hours from that date. Existing clock costing and payroll settings are unchanged. Missing rates remain flagged.</p>
+ <div class="row" style="flex-wrap:wrap;gap:8px;align-items:end">
+ <label>Employee<select id="fy-rate-person"></select></label><label>Effective date<input id="fy-rate-date" type="date" min="2026-04-01" max="2027-03-31" value="2026-04-01"></label>
+ <label>KYD/h<input id="fy-rate-value" type="number" min="0" step="0.01" placeholder="Rate"></label><label>OT ×<input id="fy-rate-ot" type="number" min="1" max="10" step="0.1" value="1.5"></label><label>Double OT ×<input id="fy-rate-double" type="number" min="1" max="10" step="0.1" value="2"></label><button class="btn pri" id="fy-rate-save">Save rate</button>
+ </div><div id="fy-rate-list" style="margin-top:8px"></div></div>
     <div class="card form" style="max-width:480px">
       <h2>Settings</h2>
       <label>New admin code (6+ digits, leave empty to keep)<input type="password" id="s-code" inputmode="numeric"></label>
@@ -481,6 +498,8 @@ nav button.on{color:var(--navy);background:white}
   <div class="row"><button class="btn" value="cancel">Cancel</button><button class="btn pri" type="button" id="dj-save">Save</button></div>
 </form></dialog>
 
+<dialog id="fy-dialog"><form class="form" method="dialog"><h3 id="fy-dialog-title"></h3><label>Allocation<select id="fy-map-value"></select></label><div class="row"><button class="btn" value="cancel">Cancel</button><button type="button" class="btn pri" id="fy-map-save">Save</button></div></form></dialog>
+<dialog id="fy-detail" style="width:min(90vw,950px);max-height:90vh;overflow:auto"><form method="dialog"><div class="row"><h3 id="fy-detail-title"></h3><button class="btn">Close</button></div></form><div id="fy-detail-body"></div></dialog>
 <div class="toast" id="toast"></div>
 
 <script src="common.js"></script>
@@ -1630,5 +1649,5 @@ $('btn-mail-test').onclick = async () => {
   b.disabled = false; b.textContent = "Send this week's email now";
 };
 </script>
-<script src="attendance.js"></script><script src="office.js"></script><script src="workbook.js"></script><script src="budget.js"></script><script src="performance.js"></script><script src="planner.js"></script><script src="inbox.js"></script><script>if(CODE)login(CODE);</script></body>
+<script src="attendance.js"></script><script src="office.js"></script><script src="workbook.js"></script><script src="budget.js"></script><script src="performance.js"></script><script src="planner.js"></script><script src="inbox.js"></script><script src="productivity.js"></script><script>if(CODE)login(CODE);</script></body>
 </html>
